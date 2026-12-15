@@ -12,6 +12,7 @@ import { rateLimit } from './middleware/rate-limit.ts';
 import { analyticsRoutes } from './modules/analytics/analytics.routes.ts';
 import { authRoutes } from './modules/auth/auth.routes.ts';
 import { docsRoutes } from './modules/docs/docs.routes.ts';
+import { errorRoutes } from './modules/errors/errors.routes.ts';
 import { executionRoutes } from './modules/executions/executions.routes.ts';
 import { fileRoutes } from './modules/files/files.routes.ts';
 import { healthRoutes } from './modules/health/health.routes.ts';
@@ -35,6 +36,8 @@ export function createApp(ctx: AppContext): Express {
         res.setHeader('X-Request-Id', id);
         return id;
       },
+      // Also stored on jobs and passed to workers, so one search finds every log line about a job.
+      customProps: (req) => ({ traceId: req.id }),
       // Query strings and headers are left out because they can hold user data.
       serializers: {
         req: (req: { id: string; method: string; url: string }) => ({ id: req.id, method: req.method, path: req.url.split('?')[0] }),
@@ -73,6 +76,7 @@ export function createApp(ctx: AppContext): Express {
     queueRoutes(ctx),
     workerRoutes(ctx),
     analyticsRoutes(ctx),
+    errorRoutes(ctx),
   );
 
   app.use(notFoundHandler);

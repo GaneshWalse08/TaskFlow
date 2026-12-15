@@ -24,15 +24,12 @@ export function queueRoutes({ prisma, queues }: AppContext): Router {
 
   /** Jobs completed recently, from PostgreSQL because Redis keeps only a sample. */
   async function throughput(): Promise<Record<QueueName, { lastMinute: number; lastHour: number }>> {
-    // No attempt lasts longer than the one-hour timeout limit, so checking
-    // startedAt as well keeps the query on an index without losing any.
     const rows = await prisma.$queryRaw<{ priority: JobPriority; lastMinute: number; lastHour: number }[]>`
       SELECT j."priority",
         count(*) FILTER (WHERE e."completedAt" > now() - interval '1 minute')::int AS "lastMinute",
         count(*)::int AS "lastHour"
       FROM "JobExecution" e JOIN "Job" j ON j."id" = e."jobId"
-      WHERE e."status" = 'COMPLETED' AND e."startedAt" > now() - interval '130 minutes'
-        AND e."completedAt" > now() - interval '1 hour'
+      WHERE e."status" = 'COMPLETED' AND e."completedAt" > now() - interval '1 hour'
       GROUP BY j."priority"`;
     return Object.fromEntries(
       QUEUE_NAMES.map((name) => {

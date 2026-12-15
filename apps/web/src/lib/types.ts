@@ -47,6 +47,8 @@ export interface JobSummary extends Template {
 }
 
 export interface JobDetails extends Omit<JobSummary, 'attempts'> {
+  /** Null for jobs created before tracing was added. */
+  traceId: string | null;
   payload: Record<string, unknown>;
 }
 
@@ -148,19 +150,56 @@ export interface Overview {
   last24Hours: ExecutionTotals;
 }
 
+export type TimeUnit = 'minute' | 'hour' | 'day';
+
+interface Period {
+  timezone: string;
+  unit: TimeUnit;
+}
+
 export interface SeriesPoint {
   at: string;
   completed: number;
   failed: number;
+  avgDurationMs: number | null;
+  p95DurationMs: number | null;
+  avgQueueWaitMs: number | null;
+  p95QueueWaitMs: number | null;
 }
 
-export interface JobAnalytics {
-  timezone: string;
-  unit: 'hour' | 'day';
-  totals: ExecutionTotals;
+export interface JobAnalytics extends Period {
+  totals: ExecutionTotals & { retries: number };
   series: SeriesPoint[];
   byType: { type: JobType; completed: number; failed: number; avgDurationMs: number | null; p95DurationMs: number | null }[];
   failures: { code: string; count: number }[];
+}
+
+/** Covers all users. */
+export interface PerformanceAnalytics extends Period {
+  totals: ExecutionTotals & { p95QueueWaitMs: number | null; perMinute: number };
+  series: SeriesPoint[];
+  /** Null where no sample was taken. */
+  backlog: { at: string; 'jobs-priority': number | null; 'jobs-standard': number | null }[];
+}
+
+export interface WorkerAnalytics extends Period {
+  /** Null when no worker was running. */
+  utilization: number | null;
+  series: { at: string; utilization: number | null }[];
+  workers: { id: string; name: string; utilization: number | null; busySeconds: number; completed: number; failed: number }[];
+}
+
+export interface ErrorReport {
+  fingerprint: string;
+  service: string;
+  name: string;
+  message: string;
+  stack: string | null;
+  context: Record<string, string>;
+  count: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  resolvedAt: string | null;
 }
 
 export interface PageMeta {

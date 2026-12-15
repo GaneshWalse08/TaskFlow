@@ -23,7 +23,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, events, 
     try {
       await dispatcher.dispatch([job]);
     } catch (err) {
-      logger.warn({ err, jobId: job.id }, 'Job saved but not queued yet');
+      logger.warn({ err, jobId: job.id, traceId: job.traceId }, 'Job saved but not queued yet');
     }
     return prisma.job.findUniqueOrThrow({ where: { id: job.id } });
   }
@@ -74,7 +74,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, events, 
   return {
     get,
 
-    async create(user: User, input: CreateJobInput): Promise<{ job: Job; replayed: boolean }> {
+    async create(user: User, input: CreateJobInput, traceId: string): Promise<{ job: Job; replayed: boolean }> {
       const payload = await checkPayload(prisma, user.id, input.type, input.payload);
       const data = {
         userId: user.id,
@@ -89,6 +89,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, events, 
         backoffDelayMs: input.backoffDelayMs ?? user.defaultBackoffDelayMs,
         timeoutSeconds: input.timeoutSeconds ?? user.defaultTimeoutSeconds,
         idempotencyKey: input.idempotencyKey,
+        traceId,
       };
 
       await assertSystemHasRoom();
@@ -165,7 +166,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, events, 
     },
 
     /** Allowed until the job is ready to run. The edited job is queued again under a new version. */
-    async update(userId: string, id: string, input: UpdateJobInput): Promise<Job> {
+    async update(userId: string, id: string, input: UpdateJobInput, traceId: string): Promise<Job> {
       const { payload, ...fields } = input;
       const before = await get(userId, id);
       const data: Prisma.JobUpdateManyMutationInput = {
@@ -173,6 +174,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, events, 
         ...(payload === undefined ? {} : { payload: await checkPayload(prisma, userId, before.type, payload) }),
         status: 'CREATED',
         dispatchVersion: { increment: 1 },
+        traceId,
       };
       const updated = await changeIf(userId, id, { status: { in: ['CREATED', 'SCHEDULED'] } }, data, 'job.updated', (job) =>
         conflict('JOB_NOT_EDITABLE', `A job with status ${job.status} cannot be edited`),
@@ -195,14 +197,14 @@ export function createJobsService({ config, prisma, queues, dispatcher, events, 
     },
 
     /** Starts a new run with a full set of attempts. Earlier runs stay in the history. */
-    async retry(userId: string, id: string): Promise<Job> {
+    async retry(userId: string, id: string, traceId: string): Promise<Job> {
       await assertSystemHasRoom();
       await assertUserHasRoom(prisma, userId);
       const job = await changeIf(
         userId,
         id,
         { status: { in: ['FAILED', 'TIMED_OUT'] }, archivedAt: null },
-        { status: 'CREATED', queuedAt: null, scheduledAt: null, runNumber: { increment: 1 }, dispatchVersion: { increment: 1 } },
+        { status: 'CREATED', queuedAt: null, scheduledAt: null, runNumber: { increment: 1 }, dispatchVersion: { increment: 1 }, traceId },
         'job.retried',
         (current) =>
           current.archivedAt

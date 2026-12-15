@@ -9,9 +9,10 @@ if (existsSync(target)) {
 }
 
 const dbPassword = randomBytes(18).toString('hex');
-const jwtSecret = randomBytes(48).toString('hex');
 const content = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
-  .replace('JWT_SECRET=__GENERATED__', `JWT_SECRET=${jwtSecret}`)
+  .replace('JWT_SECRET=__GENERATED__', `JWT_SECRET=${randomBytes(48).toString('hex')}`)
+  .replace('REDIS_PASSWORD=__GENERATED__', `REDIS_PASSWORD=${randomBytes(24).toString('hex')}`)
+  // The same password appears twice: on its own and in DATABASE_URL.
   .replaceAll('__GENERATED__', dbPassword);
 
 writeFileSync(target, content, { mode: 0o600 });

@@ -33,6 +33,10 @@
   --info: #4b8bf4;
   --idle: #7485a3;
 
+  /* For lines that show "which one", not "good or bad". Also checked against each other on --card. */
+  --series-1: #4b8bf4;
+  --series-2: #d55181;
+
   /* Lighter versions, readable as text. */
   --success-text: #5fd3a3;
   --danger-text: #f58a91;

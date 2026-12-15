@@ -6,8 +6,9 @@ import {
 import { Router } from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { z } from 'zod';
-import { analyticsSchema } from '../analytics/analytics.routes.ts';
+import { jobAnalyticsSchema, periodSchema } from '../analytics/analytics.routes.ts';
 import { SESSION_COOKIE } from '../auth/session.ts';
+import { listErrorsSchema } from '../errors/errors.routes.ts';
 import { listExecutionsSchema } from '../executions/executions.routes.ts';
 import { UPLOAD_TYPES } from '../files/files.service.ts';
 import { inspectQueueSchema } from '../queues/queues.routes.ts';
@@ -69,7 +70,11 @@ const operations: Record<string, Operation> = {
   'post /api/schedules/{id}/pause': { tag: 'Schedules', summary: 'Stop creating jobs', ok: 200, errors: [404, 409] },
   'post /api/schedules/{id}/resume': { tag: 'Schedules', summary: 'Continue from the next run', ok: 200, errors: [404, 409] },
   'get /api/analytics/overview': { tag: 'Analytics', summary: 'Your job counts and the last 24 hours', ok: 200 },
-  'get /api/analytics/jobs': { tag: 'Analytics', summary: 'Your executions over time, by type and by failure', query: analyticsSchema, ok: 200, errors: [400] },
+  'get /api/analytics/jobs': { tag: 'Analytics', summary: 'Your executions over time, by type and by failure', query: jobAnalyticsSchema, ok: 200, errors: [400] },
+  'get /api/analytics/performance': { tag: 'Analytics', summary: 'Throughput, waiting time and queue backlog of the platform', query: periodSchema, ok: 200, errors: [400] },
+  'get /api/analytics/workers': { tag: 'Analytics', summary: 'Worker utilization over time and per worker', query: periodSchema, ok: 200, errors: [400] },
+  'get /api/errors': { tag: 'Errors', summary: 'Unexpected errors, grouped (administrators)', query: listErrorsSchema, ok: 200, errors: [400, 403] },
+  'post /api/errors/{fingerprint}/resolve': { tag: 'Errors', summary: 'Mark an error as resolved (administrators)', ok: 200, errors: [400, 403, 404] },
   'get /api/jobs/{id}/executions': { tag: 'Executions', summary: 'Every attempt for one job', ok: 200, errors: [404] },
   'get /api/executions': { tag: 'Executions', summary: 'Search execution history', query: listExecutionsSchema, ok: 200, errors: [400] },
   'get /api/executions/{id}/logs': { tag: 'Executions', summary: 'Log lines of one attempt', ok: 200, errors: [404] },
@@ -98,6 +103,7 @@ function buildPaths() {
     const errors = [...(op.errors ?? []), ...(op.public ? [] : [401]), ...(isApi ? [429] : [])];
     const parameters = [
       ...(path.includes('{id}') ? [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }] : []),
+      ...(path.includes('{fingerprint}') ? [{ name: 'fingerprint', in: 'path', required: true, schema: { type: 'string' } }] : []),
       ...(path.includes('{name}') ? [{ name: 'name', in: 'path', required: true, schema: { type: 'string', enum: QUEUE_NAMES } }] : []),
       ...(op.query ? queryParameters(op.query) : []),
       ...(op.upload ? [{ name: 'name', in: 'query', required: true, schema: { type: 'string' }, description: 'File name' }] : []),

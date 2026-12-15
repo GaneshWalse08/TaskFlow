@@ -1,16 +1,28 @@
 # Job lifecycle
 
-```
-CREATED   -> QUEUED | SCHEDULED | RUNNING | CANCELLED
-SCHEDULED -> CREATED | QUEUED | RUNNING | CANCELLED
-QUEUED    -> RUNNING | CANCELLED
-RUNNING   -> COMPLETED | RETRYING | FAILED | TIMED_OUT | QUEUED
-RETRYING  -> RUNNING | CANCELLED | FAILED
-FAILED    -> CREATED  (manual retry)
-TIMED_OUT -> CREATED  (manual retry)
+```mermaid
+stateDiagram-v2
+  [*] --> CREATED
+  CREATED --> QUEUED
+  CREATED --> SCHEDULED
+  CREATED --> RUNNING
+  SCHEDULED --> QUEUED
+  SCHEDULED --> RUNNING
+  SCHEDULED --> CREATED: edited
+  QUEUED --> RUNNING
+  RUNNING --> COMPLETED
+  RUNNING --> RETRYING
+  RUNNING --> FAILED
+  RUNNING --> TIMED_OUT
+  RUNNING --> QUEUED: worker shut down
+  RETRYING --> RUNNING
+  RETRYING --> FAILED
+  FAILED --> CREATED: manual retry
+  TIMED_OUT --> CREATED: manual retry
+  COMPLETED --> [*]
 ```
 
-`COMPLETED` and `CANCELLED` are final. The rules are defined once, in [`job-state.ts`](../packages/shared/src/job-state.ts).
+To keep the diagram readable, it leaves out `CANCELLED`, which can follow `CREATED`, `SCHEDULED`, `QUEUED` and `RETRYING`. `COMPLETED` and `CANCELLED` are final. The rules are defined once, in [`job-state.ts`](../packages/shared/src/job-state.ts).
 
 | Status | Meaning |
 |---|---|

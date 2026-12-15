@@ -11,6 +11,7 @@ const job: QueueableJob = {
   backoffType: 'EXPONENTIAL',
   backoffDelayMs: 2000,
   dispatchVersion: 1,
+  traceId: '01a27939-834a-72e3-88e3-4e0cb796bc71',
 };
 
 describe('priority routing', () => {
@@ -26,7 +27,7 @@ describe('priority routing', () => {
 describe('toQueueEntry', () => {
   it('sends only identifiers and the retry policy', () => {
     const entry = toQueueEntry(job);
-    expect(entry.data).toEqual({ jobId: job.id, dispatchVersion: 1 });
+    expect(entry.data).toEqual({ jobId: job.id, dispatchVersion: 1, traceId: job.traceId });
     expect(entry.opts).toMatchObject({ attempts: 4, backoff: { type: 'exponential', delay: 2000 }, delay: 0 });
   });
 

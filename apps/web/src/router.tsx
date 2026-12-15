@@ -7,6 +7,7 @@ import { ErrorMessage, Loading, Message } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useSession, UserContext } from '@/hooks/use-session';
 import { CreateJobPage } from '@/pages/create-job';
+import { ErrorsPage } from '@/pages/errors';
 import { HistoryPage } from '@/pages/history';
 import { JobPage } from '@/pages/job';
 import { JobsPage } from '@/pages/jobs';
@@ -100,6 +101,7 @@ export const router = createBrowserRouter([
                   { path: '/queues', element: <QueuesPage /> },
                   { path: '/history', element: <HistoryPage /> },
                   { path: '/analytics', element: <AnalyticsPage /> },
+                  { path: '/errors', element: <ErrorsPage /> },
                   { path: '/settings', element: <SettingsPage /> },
                   { path: '*', element: <NotFound /> },
                 ],

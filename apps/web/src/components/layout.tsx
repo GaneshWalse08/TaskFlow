@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import {
-  Bell, CalendarClock, ChartColumn, CircleUser, Cpu, History, Layers, LayoutDashboard, ListChecks, LogOut, Menu, PlusCircle, Settings, Workflow,
+  Bell, Bug, CalendarClock, ChartColumn, CircleUser, Cpu, History, Layers, LayoutDashboard, ListChecks, LogOut, Menu, PlusCircle, Settings, Workflow,
 } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router';
@@ -30,6 +30,7 @@ const NAVIGATION = [
   { to: '/queues', label: 'Queues', icon: Layers },
   { to: '/history', label: 'Execution history', icon: History },
   { to: '/analytics', label: 'Analytics', icon: ChartColumn },
+  { to: '/errors', label: 'Errors', icon: Bug, adminOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -45,9 +46,10 @@ function Logo() {
 }
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+  const { role } = useUser();
   return (
     <nav aria-label="Main" className="space-y-0.5 px-3">
-      {NAVIGATION.map(({ to, label, icon: Icon }) => (
+      {NAVIGATION.filter(({ adminOnly }) => !adminOnly || role === 'ADMIN').map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}

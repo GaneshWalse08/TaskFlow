@@ -1,8 +1,23 @@
 # Database design
 
-PostgreSQL with Prisma. The schema is in [`schema.prisma`](../packages/database/prisma/schema.prisma). Each phase adds the tables it uses.
+PostgreSQL with Prisma. The schema is in [`schema.prisma`](../packages/database/prisma/schema.prisma).
 
-## Current tables
+```mermaid
+erDiagram
+  User ||--o{ Job : owns
+  User ||--o{ JobSchedule : owns
+  User ||--o{ JobArtifact : owns
+  User |o--o{ AuditLog : did
+  JobSchedule |o--o{ Job : creates
+  Job ||--o{ JobExecution : "is tried by"
+  Worker |o--o{ JobExecution : runs
+  JobExecution ||--o{ ExecutionLog : writes
+  JobExecution |o--o| JobArtifact : produces
+```
+
+`SideEffect`, `SimulatedEmail`, `QueueSnapshot` and `ErrorReport` have no foreign keys, so they are not in the diagram.
+
+## Tables
 
 | Table | Purpose | Key constraints |
 |---|---|---|
@@ -16,21 +31,19 @@ PostgreSQL with Prisma. The schema is in [`schema.prisma`](../packages/database/
 | `SimulatedEmail` | Stands in for an external email provider | Unique `idempotencyKey` |
 | `JobArtifact` | Uploaded inputs and generated outputs | Unique `executionId`; size-capped per user |
 | `AuditLog` | Who did what | `userId` becomes null if the user is deleted |
+| `QueueSnapshot` | Queue length once a minute, kept for 32 days | Primary key `(sampledAt, queue)`, so several API processes store one row |
+| `ErrorReport` | Unexpected errors, with repeats in one row | Primary key is a hash of the error without its variable parts |
 
 Job indexes:
 
 - `(userId, createdAt)` and `(userId, status, createdAt)` serve the jobs table.
 - `(status, updatedAt)` serves the dispatcher, which looks for jobs that are not queued yet.
 
-The `JobSchedule` index `(isActive, nextRunAt)` serves the scheduler's search for due schedules.
+The `JobExecution` index on `completedAt` serves analytics, which always select a period. The `JobSchedule` index `(isActive, nextRunAt)` serves the scheduler's search for due schedules.
 
 `dispatchVersion` identifies the current queue message for a job; see [Architecture](architecture.md#edits-and-cancellation). `queuedAt` records when a job became ready to run, for measuring waiting time.
 
-## Planned tables
-
-| Table | Phase | Purpose |
-|---|---|---|
-| `QueueSnapshot` | 10 | Queue depth over time |
+`traceId` links a job to the log lines of the request that queued it; see [Observability](observability.md#tracing-a-job).
 
 ## Decisions
 

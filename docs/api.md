@@ -5,7 +5,7 @@ Interactive documentation is at `/api/docs/`, and the OpenAPI document at `/api/
 ## Conventions
 
 - Success: `{ "data": ..., "meta": ... }`. `meta` appears on lists and on job creation.
-- Failure: `{ "error": { "code", "message", "details", "requestId" } }`. `details` lists invalid fields. `requestId` matches the `X-Request-Id` header and the server logs.
+- Failure: `{ "error": { "code", "message", "details", "requestId" } }`. `details` lists invalid fields. `requestId` matches the `X-Request-Id` header and `traceId` in the server logs. A job also returns the `traceId` of the request that last queued it.
 - Signing in sets a cookie. All `/api` routes need it except register, login, logout and the documentation.
 - Another user's data returns 404.
 
@@ -33,7 +33,11 @@ Interactive documentation is at `/api/docs/`, and the OpenAPI document at `/api/
 | `GET /api/schedules/:id`, `PATCH /api/schedules/:id`, `DELETE /api/schedules/:id` | View, edit or delete |
 | `POST /api/schedules/:id/pause`, `POST /api/schedules/:id/resume` | Stop or restart future runs |
 | `GET /api/analytics/overview` | Your job counts and last 24 hours |
-| `GET /api/analytics/jobs` | Your results over time; `range` is `24h`, `7d` or `30d` |
+| `GET /api/analytics/jobs` | Your results over time; `range` is `1h`, `24h`, `7d` or `30d`; filter by `type` and `priority` |
+| `GET /api/analytics/performance` | Throughput, waiting time and queue backlog of the whole platform, by `range` |
+| `GET /api/analytics/workers` | Worker utilization by `range` |
+| `GET /api/errors` | Unexpected errors by `state` (`open` or `resolved`); administrators only |
+| `POST /api/errors/:fingerprint/resolve` | Mark an error as resolved; administrators only |
 | `GET /api/system` | Environment name |
 | `GET /api/workers`, `GET /api/workers/:id` | Workers and their current state |
 | `GET /api/workers/health` | Available workers and total capacity |

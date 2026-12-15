@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Job, JobSchedule, Prisma, PrismaClient } from '@taskflow/database';
 import { FINISHED_STATUSES } from '@taskflow/shared';
 import type { Logger } from '@taskflow/shared/node';
@@ -57,6 +58,7 @@ export class Scheduler {
         events.schedule(handled.schedule);
         if (handled.job) {
           jobs.push(handled.job);
+          logger.info({ scheduleId: id, jobId: handled.job.id, traceId: handled.job.traceId }, 'Scheduled job created');
           events.job(handled.job);
         }
       } catch (err) {
@@ -65,7 +67,6 @@ export class Scheduler {
       }
     }
     if (jobs.length > 0) {
-      logger.info({ count: jobs.length }, 'Scheduled jobs created');
       // If this fails the jobs stay CREATED, and the dispatcher's relay queues them.
       await dispatcher.dispatch(jobs).catch((err: unknown) => logger.warn({ err }, 'Scheduled jobs saved but not queued yet'));
     }
@@ -106,6 +107,8 @@ export class Scheduler {
             maxAttempts, backoffType, backoffDelayMs, timeoutSeconds,
             scheduleId: id,
             scheduledFor: schedule.nextRunAt,
+            // No request started this job, so it gets a trace of its own.
+            traceId: randomUUID(),
           },
         ],
         // Only possible if an edit moved the schedule back to a run it already did.

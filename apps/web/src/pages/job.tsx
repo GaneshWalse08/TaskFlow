@@ -76,6 +76,7 @@ function Settings({ job }: { job: JobDetails }) {
             )] as [string, React.ReactNode]]
           : []),
         ['Job ID', <span key="id" className="font-mono text-xs">{job.id}</span>],
+        ...(job.traceId ? [['Trace ID', <span key="trace" className="font-mono text-xs">{job.traceId}</span>] as [string, React.ReactNode]] : []),
       ]}
     />
   );
@@ -182,6 +183,7 @@ function Attempt({ execution, showRun, open, onToggle }: AttemptProps) {
           <Facts
             items={[
               ['Worker', worker?.name ?? 'No longer recorded'],
+              ['Execution ID', <span key="id" className="font-mono text-xs">{execution.id}</span>],
               ['Started', <RelativeTime key="started" value={execution.startedAt} />],
               ...(execution.queueWaitMs === null ? [] : [['Waited in queue', formatDuration(execution.queueWaitMs)] as [string, string]]),
               ...(execution.completedAt ? [['Ended', <RelativeTime key="ended" value={execution.completedAt} />] as [string, React.ReactNode]] : []),

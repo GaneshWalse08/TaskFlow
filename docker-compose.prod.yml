@@ -1,0 +1,81 @@
+# Production settings, applied on top of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Adds HTTPS, closes every port except the site's, protects Redis with a password
+# and limits what each container can do. See docs/deployment.md.
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  # The only container that can be reached from outside. Obtains and renews certificates itself.
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, for example taskflow.example.com}
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    mem_limit: 128m
+    restart: unless-stopped
+
+  web:
+    <<: *hardened
+    ports: !reset []
+    volumes: ["./docker/nginx.trust-proxy.conf:/etc/nginx/conf.d/trust-proxy.conf:ro"]
+    mem_limit: 128m
+
+  api:
+    <<: *hardened
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      ENVIRONMENT_NAME: ${ENVIRONMENT_NAME:-production}
+      COOKIE_SECURE: "true"
+    mem_limit: 512m
+
+  worker:
+    <<: *hardened
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    mem_limit: 1g
+
+  postgres:
+    ports: !reset []
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    mem_limit: 1g
+
+  redis:
+    ports: !reset []
+    # The password goes in through stdin, so it does not show in the process list. The
+    # image's own entrypoint then starts Redis without root rights, as usual.
+    command:
+      - sh
+      - -c
+      - >-
+        printf 'requirepass %s\n' "$$REDIS_PASSWORD" |
+        exec docker-entrypoint.sh redis-server - --appendonly yes --appendfsync everysec --maxmemory 256mb --maxmemory-policy noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      # Used by redis-cli in the health check.
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    mem_limit: 384m
+
+volumes:
+  caddy-data:
+  caddy-config:

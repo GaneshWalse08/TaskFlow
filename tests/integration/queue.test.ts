@@ -74,7 +74,7 @@ describe('enqueueing', () => {
 
     const received = consume('jobs-standard');
     await vi.waitFor(() => expect(received).toHaveLength(1), 5000);
-    expect(received[0]!.message).toEqual({ jobId: job.id, dispatchVersion: 1 });
+    expect(received[0]!.message).toEqual({ jobId: job.id, dispatchVersion: 1, traceId: job.traceId });
   });
 
   it('delivers higher priorities first within each queue', async () => {
@@ -167,7 +167,7 @@ describe('changes after enqueueing', () => {
     expect(res.body.data).toMatchObject({ status: 'QUEUED', dispatchVersion: 2 });
     expect(await total()).toBe(1);
     const received = consume('jobs-priority');
-    await vi.waitFor(() => expect(received.map((r) => r.message)).toEqual([{ jobId: job.id, dispatchVersion: 2 }]), 5000);
+    await vi.waitFor(() => expect(received.map((r) => r.message)).toEqual([{ jobId: job.id, dispatchVersion: 2, traceId: res.body.data.traceId }]), 5000);
   });
 
   it('cleans up when a job is cancelled or edited during dispatch', async () => {

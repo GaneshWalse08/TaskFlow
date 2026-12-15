@@ -12,4 +12,16 @@ describe('logger', () => {
     expect(Date.parse(entry.time)).not.toBeNaN();
     expect(lines[0]).not.toMatch(/hunter2|abc|private/);
   });
+
+  it('reports errors with the IDs of every parent logger, and nothing else', () => {
+    const seen: unknown[] = [];
+    const log = createLogger({ service: 'test', destination: { write: () => undefined }, onError: (entry) => seen.push(entry) });
+    const err = new Error('broken');
+    const child = log.child({ jobId: 'j1' }).child({ executionId: 'e1', secret: 'x' });
+    child.error({ err }, 'Doing a thing');
+    child.warn({ err }, 'Only a warning');
+    child.error('No error object');
+    child.error({ err, res: {} }, 'Request summary');
+    expect(seen).toEqual([{ service: 'test', during: 'Doing a thing', err, ids: { jobId: 'j1', executionId: 'e1' } }]);
+  });
 });

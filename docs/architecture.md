@@ -1,13 +1,22 @@
 # Architecture
 
-## Built so far
+## Overview
 
-```
-Browser -> nginx (or Vite in development) -> API -> PostgreSQL <- Workers (1..n)
-                                                 -> Redis      <-
+```mermaid
+flowchart LR
+  B([Browser]) --> C["Caddy<br/>HTTPS, production only"] --> N[nginx]
+  N -- static files --> B
+  N -- "/api, /socket.io" --> A1[API 1]
+  N --> A2[API n]
+  A1 & A2 --> P[(PostgreSQL)]
+  A1 & A2 <--> R[(Redis)]
+  R --> W1[Worker 1]
+  R --> W2[Worker n]
+  W1 & W2 --> P
+  W1 & W2 -. events .-> R
 ```
 
-- **nginx** serves the web app and proxies `/api` and `/health`, so the browser sees one origin. It is the only container with a public port for the application.
+- **nginx** serves the web app and proxies `/api` and `/health`, so the browser sees one origin. In production, Caddy sits in front of it and handles HTTPS.
 - **The API** validates requests, enforces ownership and stores jobs. It also turns due schedules into jobs and sends live updates to browsers. It never executes jobs.
 - **PostgreSQL** is the source of truth. Redis delivers work and can be rebuilt from it.
 
@@ -84,8 +93,9 @@ Cron expressions have five fields and are evaluated in the schedule's timezone, 
 
 ## Live updates
 
-```
-Worker or API -> Redis pub/sub -> every API process -> Socket.IO -> browser -> REST API
+```mermaid
+flowchart LR
+  S[Worker or API] --> R[Redis pub/sub] --> A[Every API process] -- Socket.IO --> B[Browser] -- "reads new state" --> API[REST API]
 ```
 
 **Events are hints, not data.** An event says that a job, schedule, worker or queue changed, and the page reads the current state again through the REST API. A lost, repeated or late event cannot leave wrong data on the page, and the REST API's ownership checks always apply.
@@ -100,6 +110,14 @@ Worker or API -> Redis pub/sub -> every API process -> Socket.IO -> browser -> R
 - **Redis down:** the API closes live connections instead of leaving them silent. Pages show "Polling" and ask for updates every 5 seconds until they can reconnect, then reload their data. While live they still poll every 30 seconds as a safety net.
 - **Many changes at once:** pages refresh at most every 2.5 seconds, and not at all while hidden.
 - **WebSocket only:** a browser stays on one API process, so a load balancer needs no sticky sessions.
+
+## Monitoring
+
+Metrics, logs, traces and error reports are described in [Observability](observability.md). Three design choices:
+
+- **Metrics are SQL over execution records**, so they cannot disagree with the history a user sees. Very large tables would need summary tables instead.
+- **Only the queue length is sampled**, because Redis does not keep its past.
+- **Error reports go to PostgreSQL** rather than to an outside service, so a new installation has them without an account. They use their own code path, and a failure to store one never affects a job.
 
 ## Web app
 
@@ -116,6 +134,9 @@ React with TanStack Query for server data, React Router, Tailwind and shadcn/ui 
 | Recurring schedules driven by PostgreSQL, not BullMQ's job schedulers | The job and the next run time change in one transaction, so there is no second copy in Redis to keep in step | One small indexed query per second in each API process, and runs can start up to a second late |
 | Live events trigger a new read instead of carrying data | Pages cannot drift from the database, and access rules exist in one place | More REST requests, limited by refresh intervals |
 | Rate limits in Redis, with an in-memory fallback | Shared by all API instances, and still active if Redis fails | During an outage each instance counts separately |
+| One trace ID instead of OpenTelemetry | Answers "what happened to this job" without a collector and a trace store | No timing spans inside an attempt |
+| Docker Compose on one server, not Kubernetes | The load measured in the [benchmarks](benchmark-report.md) fits one server, and the setup stays understandable | No automatic failover or scaling |
+| Caddy for HTTPS in production | Obtains and renews certificates without extra tools | One more proxy in the path |
 | Prisma 7.10 and TypeScript 6.0 | Prisma 8 is a release candidate; typescript-eslint does not support TypeScript 7 | Upgrades needed later |
 
 ## Security
@@ -140,4 +161,8 @@ React with TanStack Query for server data, React Router, Tailwind and shadcn/ui 
 - A running job cannot be cancelled. It ends by finishing or timing out.
 - PDF reports support Latin text only, because they use the standard PDF fonts.
 - Records of simulated emails and side effects are kept when a user is deleted.
+- PostgreSQL and Redis are single instances. If their server fails, TaskFlow stops until it returns.
+- One worker process levels off at about 110 to 120 jobs per second, so higher rates need more processes.
+- Nothing sends alerts. An uptime monitor can watch `/health/ready`.
+- Execution history is kept forever. A busy installation would need to delete or archive old attempts.
 - A job that Redis loses without disconnecting can wait up to 5 minutes to be restored.

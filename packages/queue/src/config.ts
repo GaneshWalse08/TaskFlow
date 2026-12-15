@@ -30,11 +30,13 @@ export interface QueueMessage {
    * a job raises the version, which turns any older message into a no-op.
    */
   dispatchVersion: number;
+  /** Lets worker logs be matched with the API request that queued the job. */
+  traceId: string | null;
 }
 
 export type QueueableJob = Pick<
   Job,
-  'id' | 'type' | 'priority' | 'scheduledAt' | 'maxAttempts' | 'backoffType' | 'backoffDelayMs' | 'dispatchVersion'
+  'id' | 'type' | 'priority' | 'scheduledAt' | 'maxAttempts' | 'backoffType' | 'backoffDelayMs' | 'dispatchVersion' | 'traceId'
 >;
 
 const BACKOFF: Record<BackoffType, string> = { FIXED: 'fixed', EXPONENTIAL: 'exponential' };
@@ -46,7 +48,7 @@ export function queueMessageId(job: Pick<Job, 'id' | 'dispatchVersion'>): string
 
 export function toQueueEntry(job: QueueableJob, now = Date.now()) {
   const { queue, rank } = PRIORITY_ROUTES[job.priority];
-  const data: QueueMessage = { jobId: job.id, dispatchVersion: job.dispatchVersion };
+  const data: QueueMessage = { jobId: job.id, dispatchVersion: job.dispatchVersion, traceId: job.traceId };
   const opts: JobsOptions = {
     jobId: queueMessageId(job),
     priority: rank,

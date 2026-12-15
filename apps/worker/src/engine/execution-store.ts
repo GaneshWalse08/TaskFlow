@@ -47,7 +47,7 @@ export class ExecutionStore {
     this.#maxStorageBytes = maxStorageBytes;
   }
 
-  async claim({ jobId, dispatchVersion }: QueueMessage, workerId: string): Promise<ClaimResult> {
+  async claim({ jobId, dispatchVersion }: Omit<QueueMessage, 'traceId'>, workerId: string): Promise<ClaimResult> {
     let changed: Job | undefined;
     const result = await this.#prisma.$transaction(async (tx): Promise<ClaimResult> => {
       await lockJob(tx, jobId);

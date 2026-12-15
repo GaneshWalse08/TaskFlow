@@ -1,5 +1,4 @@
-// Tables are added in the phase that first uses them. The full planned design is
-// in docs/database-design.md.
+// The reasons behind this design are in docs/database-design.md.
 
 generator client {
   provider = "prisma-client"
@@ -121,6 +120,8 @@ model Job {
   dispatchVersion Int         @default(1)
   /// Raised by a manual retry. Automatic retries stay in the same run.
   runNumber       Int         @default(1)
+  /// Follows the job through API, queue and worker logs. Equals the ID of the request that last queued it.
+  traceId         String?     @db.Uuid
   /// When the job became ready to run. Null until then.
   queuedAt        DateTime?   @db.Timestamptz(3)
   archivedAt      DateTime?   @db.Timestamptz(3)
@@ -260,6 +261,8 @@ model JobExecution {
   @@unique([jobId, runNumber, attemptNumber])
   @@index([workerId, startedAt])
   @@index([status, startedAt])
+  /// For analytics, which select a period.
+  @@index([completedAt])
 }
 
 model ExecutionLog {
@@ -295,4 +298,35 @@ model SimulatedEmail {
   subject        String
   body           String
   createdAt      DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Queue depth once a minute. Redis only knows the present, so history is kept here.
+model QueueSnapshot {
+  queue     String
+  /// A whole minute, so several API processes store one row between them.
+  sampledAt DateTime @db.Timestamptz(0)
+  waiting   Int
+  active    Int
+  delayed   Int
+
+  @@id([sampledAt, queue])
+}
+
+/// Unexpected errors from all services. Repeats of one error share a row.
+model ErrorReport {
+  /// Hash of the service, the error type and the message without its variable parts.
+  fingerprint String    @id
+  service     String
+  name        String
+  message     String
+  stack       String?
+  /// What was being done when it last happened: log message and IDs.
+  context     Json
+  count       Int
+  firstSeenAt DateTime  @db.Timestamptz(3)
+  lastSeenAt  DateTime  @db.Timestamptz(3)
+  /// Cleared if the error happens again.
+  resolvedAt  DateTime? @db.Timestamptz(3)
+
+  @@index([lastSeenAt])
 }

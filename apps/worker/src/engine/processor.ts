@@ -56,7 +56,7 @@ export class JobProcessor {
 
   async process(message: QueueJob<QueueMessage>, token?: string): Promise<{ status: string }> {
     const { store, limiter, workerId, logger, onActivity } = this.#deps;
-    const log = logger.child({ jobId: message.data.jobId });
+    const log = logger.child({ jobId: message.data.jobId, traceId: message.data.traceId });
 
     const claim = await this.#orPostpone(message, token, async () => {
       const wait = await limiter.waitTime(message.name as JobType);
@@ -192,7 +192,7 @@ export class JobProcessor {
       return await step();
     } catch (err) {
       if (isQueueSignal(err)) throw err;
-      this.#deps.logger.error({ err, jobId: message.data.jobId }, 'Could not update job state; will try again');
+      this.#deps.logger.error({ err, jobId: message.data.jobId, traceId: message.data.traceId }, 'Could not update job state; will try again');
       return postpone(message, token, INFRASTRUCTURE_RETRY_MS);
     }
   }

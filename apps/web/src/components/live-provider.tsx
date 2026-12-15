@@ -10,7 +10,7 @@ import { isSessionQuery, SESSION_KEY, useUser } from '@/hooks/use-session';
 /** The first change appears quickly. Under constant change, pages refresh at a steady pace instead. */
 const FIRST_REFRESH_MS = 250;
 const REFRESH_GAP_MS = 2500;
-const MAX_RECONNECT_MS = 15_000;
+const MAX_RECONNECT_MS = 5000;
 
 /** Everything that a job's progress can affect. */
 const JOB_GROUPS = ['jobs', 'executions', 'analytics', 'workers', 'schedules'];

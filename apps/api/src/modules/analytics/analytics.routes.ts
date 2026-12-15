@@ -1,30 +1,52 @@
+import { Prisma } from '@taskflow/database';
 import type { JobStatus, JobType } from '@taskflow/shared';
-import { JOB_STATUSES } from '@taskflow/shared';
-import { timezoneSchema } from '@taskflow/validation';
+import { JOB_PRIORITIES, JOB_STATUSES, JOB_TYPES } from '@taskflow/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { AppContext } from '../../context.ts';
 import { currentUser } from '../../middleware/authenticate.ts';
 import { validate } from '../../utils/validate.ts';
+import { period, periodSchema } from './period.ts';
+import { queueHistory, workerUtilization } from './platform.ts';
 
-/** Time ranges, each with the size of one chart bar. */
-const RANGES = {
-  '24h': { unit: 'hour', buckets: 24 },
-  '7d': { unit: 'day', buckets: 7 },
-  '30d': { unit: 'day', buckets: 30 },
-} as const;
-
-export const analyticsSchema = z.strictObject({
-  range: z.enum(['24h', '7d', '30d']).default('24h'),
-  /** Where days begin. Defaults to the user's own timezone. */
-  timezone: timezoneSchema.optional(),
+export { periodSchema } from './period.ts';
+export const jobAnalyticsSchema = periodSchema.extend({
+  type: z.enum(JOB_TYPES).optional(),
+  priority: z.enum(JOB_PRIORITIES).optional(),
 });
 
+interface Timing {
+  avgDurationMs: number | null;
+  p95DurationMs: number | null;
+  avgQueueWaitMs: number | null;
+  p95QueueWaitMs: number | null;
+}
+interface Point extends Timing {
+  at: Date;
+  completed: number;
+  failed: number;
+}
+
+const COMPLETED = Prisma.sql`e."status" = 'COMPLETED'`;
+const FAILED = Prisma.sql`e."status" IN ('FAILED', 'TIMED_OUT')`;
+const COUNTS = Prisma.sql`
+  count(*) FILTER (WHERE ${COMPLETED})::int AS "completed",
+  count(*) FILTER (WHERE ${FAILED})::int AS "failed"`;
+/** Durations cover completed attempts, because a failure can end at any moment. */
+const TIMING = Prisma.sql`
+  avg(e."durationMs") FILTER (WHERE ${COMPLETED})::float AS "avgDurationMs",
+  percentile_cont(0.95) WITHIN GROUP (ORDER BY e."durationMs") FILTER (WHERE ${COMPLETED}) AS "p95DurationMs",
+  avg(e."queueWaitMs")::float AS "avgQueueWaitMs",
+  percentile_cont(0.95) WITHIN GROUP (ORDER BY e."queueWaitMs") AS "p95QueueWaitMs"`;
+
 /**
- * Figures about the signed-in user's own jobs, calculated from execution records.
- * An execution is one attempt, so a job that failed once and then succeeded counts
- * as one failure and one completion. Attempts lost to a worker crash or shutdown
- * say nothing about the job and are left out.
+ * Figures calculated from execution records. An execution is one attempt, so a
+ * job that failed once and then succeeded counts as one failure and one
+ * completion. Attempts lost to a worker crash or shutdown say nothing about the
+ * job and are left out.
+ *
+ * `overview` and `jobs` cover the signed-in user's own jobs. `workers` and
+ * `performance` cover the whole platform and identify no jobs or users.
  */
 export function analyticsRoutes({ prisma }: AppContext): Router {
   const router = Router();
@@ -35,10 +57,8 @@ export function analyticsRoutes({ prisma }: AppContext): Router {
       // Archived jobs are left out, so these numbers match the job list.
       prisma.job.groupBy({ by: ['status'], where: { userId, archivedAt: null }, _count: true }),
       prisma.$queryRaw<{ completed: number; failed: number; avgDurationMs: number | null; avgQueueWaitMs: number | null }[]>`
-        SELECT
-          count(*) FILTER (WHERE e."status" = 'COMPLETED')::int AS "completed",
-          count(*) FILTER (WHERE e."status" IN ('FAILED', 'TIMED_OUT'))::int AS "failed",
-          avg(e."durationMs") FILTER (WHERE e."status" = 'COMPLETED')::float AS "avgDurationMs",
+        SELECT ${COUNTS},
+          avg(e."durationMs") FILTER (WHERE ${COMPLETED})::float AS "avgDurationMs",
           avg(e."queueWaitMs")::float AS "avgQueueWaitMs"
         FROM "JobExecution" e JOIN "Job" j ON j."id" = e."jobId"
         WHERE j."userId" = ${userId}::uuid AND e."completedAt" > now() - interval '24 hours'`,
@@ -55,70 +75,84 @@ export function analyticsRoutes({ prisma }: AppContext): Router {
 
   router.get('/analytics/jobs', async (req, res) => {
     const user = currentUser(req);
-    const query = validate(analyticsSchema, req.query);
-    const timezone = query.timezone ?? user.timezone;
-    const { unit, buckets } = RANGES[query.range];
-    // Starts on a whole hour or local day, so the first bar is complete.
-    const step = `1 ${unit}`;
-    const span = `${buckets - 1} ${unit}`;
+    const { type, priority, ...query } = validate(jobAnalyticsSchema, req.query);
+    const time = period(query, user);
+    const source = Prisma.sql`
+      FROM "JobExecution" e JOIN "Job" j ON j."id" = e."jobId"
+      WHERE j."userId" = ${user.id}::uuid AND e."completedAt" >= ${time.start}
+        ${type ? Prisma.sql`AND j."type" = ${type}::"JobType"` : Prisma.empty}
+        ${priority ? Prisma.sql`AND j."priority" = ${priority}::"JobPriority"` : Prisma.empty}`;
 
-    const series = await prisma.$queryRaw<{ at: Date; completed: number; failed: number }[]>`
-      WITH bucket AS (
-        SELECT generate_series(
-          date_add(date_trunc(${unit}, now(), ${timezone}), -(${span}::interval), ${timezone}),
-          now(), ${step}::interval, ${timezone}
-        ) AS "at"
-      ), finished AS (
-        SELECT date_trunc(${unit}, e."completedAt", ${timezone}) AS "at", e."status"
-        FROM "JobExecution" e JOIN "Job" j ON j."id" = e."jobId"
-        WHERE j."userId" = ${user.id}::uuid AND e."completedAt" >= (SELECT min("at") FROM bucket)
-      )
-      SELECT bucket."at",
-        count(*) FILTER (WHERE f."status" = 'COMPLETED')::int AS "completed",
-        count(*) FILTER (WHERE f."status" IN ('FAILED', 'TIMED_OUT'))::int AS "failed"
-      FROM bucket LEFT JOIN finished f ON f."at" = bucket."at"
-      GROUP BY bucket."at" ORDER BY bucket."at"`;
-    const since = series[0]!.at;
-
-    const [byType, failures, [timing]] = await Promise.all([
+    const [series, [totals], byType, failures] = await Promise.all([
+      prisma.$queryRaw<Point[]>(timeSeries(time, source)),
+      prisma.$queryRaw<(Timing & { completed: number; failed: number; retries: number })[]>`
+        SELECT ${COUNTS}, ${TIMING},
+          -- Attempts that a failure made necessary. Recovery after a lost worker is not a retry.
+          count(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM "JobExecution" previous
+            WHERE previous."jobId" = e."jobId" AND previous."runNumber" = e."runNumber"
+              AND previous."attemptNumber" = e."attemptNumber" - 1 AND previous."status" IN ('FAILED', 'TIMED_OUT')
+          ))::int AS "retries"
+        ${source}`,
       prisma.$queryRaw<{ type: JobType; completed: number; failed: number; avgDurationMs: number | null; p95DurationMs: number | null }[]>`
-        SELECT j."type",
-          count(*) FILTER (WHERE e."status" = 'COMPLETED')::int AS "completed",
-          count(*) FILTER (WHERE e."status" IN ('FAILED', 'TIMED_OUT'))::int AS "failed",
-          avg(e."durationMs") FILTER (WHERE e."status" = 'COMPLETED')::float AS "avgDurationMs",
-          percentile_cont(0.95) WITHIN GROUP (ORDER BY e."durationMs") FILTER (WHERE e."status" = 'COMPLETED') AS "p95DurationMs"
-        FROM "JobExecution" e JOIN "Job" j ON j."id" = e."jobId"
-        WHERE j."userId" = ${user.id}::uuid AND e."completedAt" >= ${since}
-          AND e."status" IN ('COMPLETED', 'FAILED', 'TIMED_OUT')
+        SELECT j."type", ${COUNTS},
+          avg(e."durationMs") FILTER (WHERE ${COMPLETED})::float AS "avgDurationMs",
+          percentile_cont(0.95) WITHIN GROUP (ORDER BY e."durationMs") FILTER (WHERE ${COMPLETED}) AS "p95DurationMs"
+        ${source} AND (${COMPLETED} OR ${FAILED})
         GROUP BY j."type" ORDER BY count(*) DESC, j."type"`,
       prisma.$queryRaw<{ code: string; count: number }[]>`
         SELECT e."errorCode" AS "code", count(*)::int AS "count"
-        FROM "JobExecution" e JOIN "Job" j ON j."id" = e."jobId"
-        WHERE j."userId" = ${user.id}::uuid AND e."completedAt" >= ${since}
-          AND e."status" IN ('FAILED', 'TIMED_OUT') AND e."errorCode" IS NOT NULL
+        ${source} AND ${FAILED} AND e."errorCode" IS NOT NULL
         GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 10`,
-      prisma.$queryRaw<{ avgDurationMs: number | null; avgQueueWaitMs: number | null }[]>`
-        SELECT avg(e."durationMs") FILTER (WHERE e."status" = 'COMPLETED')::float AS "avgDurationMs",
-          avg(e."queueWaitMs")::float AS "avgQueueWaitMs"
-        FROM "JobExecution" e JOIN "Job" j ON j."id" = e."jobId"
-        WHERE j."userId" = ${user.id}::uuid AND e."completedAt" >= ${since}`,
     ]);
-    const sum = (key: 'completed' | 'failed') => series.reduce((total, point) => total + point[key], 0);
-    const totals = { completed: sum('completed'), failed: sum('failed') };
     res.json({
       data: {
-        range: query.range,
-        timezone,
-        unit,
-        totals: { ...totals, successRate: successRate(totals), ...timing! },
-        series,
-        byType,
-        failures,
+        range: time.range, timezone: time.timezone, unit: time.unit,
+        totals: { ...totals!, successRate: successRate(totals!) },
+        series, byType, failures,
       },
     });
   });
 
+  router.get('/analytics/performance', async (req, res) => {
+    const time = period(validate(periodSchema, req.query), currentUser(req));
+    const source = Prisma.sql`FROM "JobExecution" e WHERE e."completedAt" >= ${time.start}`;
+    const [series, [totals], [recent], backlog] = await Promise.all([
+      prisma.$queryRaw<Point[]>(timeSeries(time, source)),
+      prisma.$queryRaw<(Timing & { completed: number; failed: number })[]>`SELECT ${COUNTS}, ${TIMING} ${source}`,
+      prisma.$queryRaw<{ perMinute: number }[]>`
+        SELECT count(*)::float / 5 AS "perMinute" FROM "JobExecution" e
+        WHERE ${COMPLETED} AND e."completedAt" > now() - interval '5 minutes'`,
+      queueHistory(prisma, time),
+    ]);
+    res.json({
+      data: {
+        range: time.range, timezone: time.timezone, unit: time.unit,
+        totals: { ...totals!, successRate: successRate(totals!), ...recent! },
+        series, backlog,
+      },
+    });
+  });
+
+  router.get('/analytics/workers', async (req, res) => {
+    const time = period(validate(periodSchema, req.query), currentUser(req));
+    res.json({
+      data: { range: time.range, timezone: time.timezone, unit: time.unit, ...(await workerUtilization(prisma, time)) },
+    });
+  });
+
   return router;
+}
+
+/** One row per point of the period, including points where nothing finished. */
+function timeSeries(time: ReturnType<typeof period>, source: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`
+    WITH bucket AS (${time.points}), finished AS (
+      SELECT ${time.pointOf(Prisma.sql`e."completedAt"`)} AS "at", ${COUNTS}, ${TIMING} ${source} GROUP BY 1
+    )
+    SELECT "at", coalesce("completed", 0) AS "completed", coalesce("failed", 0) AS "failed",
+      "avgDurationMs", "p95DurationMs", "avgQueueWaitMs", "p95QueueWaitMs"
+    FROM bucket LEFT JOIN finished USING ("at") ORDER BY "at"`;
 }
 
 /** Null, not zero, when nothing has finished. */
