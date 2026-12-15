@@ -68,6 +68,36 @@ services:
       retries: 10
     restart: unless-stopped
 
+  worker:
+    build: { context: ., dockerfile: docker/api.Dockerfile, target: worker }
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      WORKER_PRIORITY_CONCURRENCY: ${WORKER_PRIORITY_CONCURRENCY:-2}
+      WORKER_STANDARD_CONCURRENCY: ${WORKER_STANDARD_CONCURRENCY:-3}
+      WORKER_LOCK_MS: ${WORKER_LOCK_MS:-30000}
+      WORKER_SHUTDOWN_GRACE_MS: ${WORKER_SHUTDOWN_GRACE_MS:-30000}
+      HTTP_JOBS_PER_MINUTE: ${HTTP_JOBS_PER_MINUTE:-120}
+      EMAIL_JOBS_PER_MINUTE: ${EMAIL_JOBS_PER_MINUTE:-600}
+      MAX_STORAGE_BYTES_PER_USER: ${MAX_STORAGE_BYTES_PER_USER:-52428800}
+      HEARTBEAT_FILE: /tmp/heartbeat
+    deploy:
+      replicas: ${WORKER_REPLICAS:-2}
+    # Longer than the shutdown grace period, or Docker would kill the worker first.
+    stop_grace_period: 45s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      # The worker touches this file every 5 seconds.
+      test: ["CMD-SHELL", "find /tmp/heartbeat -mmin -1 | grep -q ."]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
   web:
     build: { context: ., dockerfile: docker/web.Dockerfile }
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]

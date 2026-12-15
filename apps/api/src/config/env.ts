@@ -1,3 +1,4 @@
+import { QUEUE_PREFIX } from '@taskflow/queue';
 import { parseEnv } from '@taskflow/shared/node';
 import { z } from 'zod';
 
@@ -10,6 +11,7 @@ const envSchema = z.object({
   API_PORT: int(1, 65535).default(4000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  QUEUE_PREFIX: z.string().min(1).default(QUEUE_PREFIX),
   WEB_ORIGINS: z
     .string()
     .default('')

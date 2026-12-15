@@ -49,6 +49,28 @@ enum BackoffType {
   EXPONENTIAL
 }
 
+enum ExecutionStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+  TIMED_OUT
+  STALLED
+  INTERRUPTED
+}
+
+enum WorkerStatus {
+  STARTING
+  IDLE
+  PROCESSING
+  STOPPING
+  OFFLINE
+}
+
+enum SideEffectStatus {
+  STARTED
+  COMPLETED
+}
+
 enum ArtifactKind {
   INPUT
   OUTPUT
@@ -94,6 +116,8 @@ model Job {
   idempotencyKey  String?
   /// Raised when the job must be queued again, so messages for older versions are ignored.
   dispatchVersion Int         @default(1)
+  /// Raised by a manual retry. Automatic retries stay in the same run.
+  runNumber       Int         @default(1)
   /// When the job became ready to run. Null until then.
   queuedAt        DateTime?   @db.Timestamptz(3)
   archivedAt      DateTime?   @db.Timestamptz(3)
@@ -101,6 +125,8 @@ model Job {
   updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  executions JobExecution[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt(sort: Desc)])
@@ -121,7 +147,11 @@ model JobArtifact {
   data        Bytes
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The attempt that produced an output. Unique, so an attempt stores at most one.
+  executionId String? @unique @db.Uuid
+
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  execution JobExecution? @relation(fields: [executionId], references: [id], onDelete: SetNull)
 
   @@index([userId, createdAt])
 }
@@ -140,4 +170,87 @@ model AuditLog {
 
   @@index([userId, createdAt])
   @@index([resourceType, resourceId])
+}
+
+/// One row per worker process start.
+model Worker {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  name            String
+  hostname        String
+  processId       Int
+  /// As last reported by the worker. A dead worker cannot report, so readers must
+  /// also consider lastHeartbeatAt.
+  status          WorkerStatus @default(STARTING)
+  concurrency     Int
+  lastHeartbeatAt DateTime     @default(now()) @db.Timestamptz(3)
+  lastActivityAt  DateTime?    @db.Timestamptz(3)
+  startedAt       DateTime     @default(now()) @db.Timestamptz(3)
+  stoppedAt       DateTime?    @db.Timestamptz(3)
+
+  executions JobExecution[]
+
+  @@index([lastHeartbeatAt])
+}
+
+/// One row per attempt. Rows are never reused, so retries keep full history.
+model JobExecution {
+  id            String          @id @default(uuid(7)) @db.Uuid
+  jobId         String          @db.Uuid
+  workerId      String?         @db.Uuid
+  runNumber     Int
+  /// Counts every attempt in the run, including stalled and interrupted ones.
+  attemptNumber Int
+  status        ExecutionStatus @default(RUNNING)
+  startedAt     DateTime        @default(now()) @db.Timestamptz(3)
+  completedAt   DateTime?       @db.Timestamptz(3)
+  durationMs    Int?
+  /// Time between the job being ready and this attempt starting. First attempt only.
+  queueWaitMs   Int?
+  errorCode     String?
+  errorMessage  String?
+  output        Json?
+
+  job      Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  worker   Worker?        @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  logs     ExecutionLog[]
+  artifact JobArtifact?
+
+  @@unique([jobId, runNumber, attemptNumber])
+  @@index([workerId, startedAt])
+  @@index([status, startedAt])
+}
+
+model ExecutionLog {
+  id          BigInt   @id @default(autoincrement())
+  executionId String   @db.Uuid
+  message     String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  execution JobExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([executionId, id])
+}
+
+/// Remembers actions outside this database, so a repeated attempt does not repeat them.
+/// STARTED means the action may or may not have happened.
+model SideEffect {
+  key         String           @id
+  jobId       String           @db.Uuid
+  status      SideEffectStatus @default(STARTED)
+  result      Json?
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  completedAt DateTime?        @db.Timestamptz(3)
+
+  @@index([jobId])
+}
+
+/// Stands in for an external email provider that supports idempotency keys.
+/// Nothing is sent. Treated as a separate system: never written in a job transaction.
+model SimulatedEmail {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  idempotencyKey String   @unique
+  recipient      String
+  subject        String
+  body           String
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
 }

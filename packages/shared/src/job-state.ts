@@ -11,12 +11,13 @@ export const JOB_TRANSITIONS: Readonly<Record<JobStatus, readonly JobStatus[]>> 
   // CREATED: editing a scheduled job sends it through the queue again.
   SCHEDULED: ['CREATED', 'QUEUED', 'RUNNING', 'CANCELLED'],
   QUEUED: ['RUNNING', 'CANCELLED'],
-  RUNNING: ['COMPLETED', 'RETRYING', 'FAILED', 'TIMED_OUT'],
+  // QUEUED: a worker that is shutting down hands unfinished work back.
+  RUNNING: ['COMPLETED', 'RETRYING', 'FAILED', 'TIMED_OUT', 'QUEUED'],
   RETRYING: ['RUNNING', 'CANCELLED', 'FAILED'],
   COMPLETED: [],
-  // Manual retry starts a new run.
-  FAILED: ['QUEUED'],
-  TIMED_OUT: ['QUEUED'],
+  // Manual retry starts a new run, which goes through the queue like a new job.
+  FAILED: ['CREATED'],
+  TIMED_OUT: ['CREATED'],
   CANCELLED: [],
 };
 

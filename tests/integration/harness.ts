@@ -3,6 +3,8 @@ import { createPrismaClient } from '@taskflow/database';
 import { Dispatcher, JobQueues } from '@taskflow/queue';
 import { createLogger } from '@taskflow/shared/node';
 import request from 'supertest';
+import { loadWorkerConfig } from '../../apps/worker/src/config/env.ts';
+import { WorkerRuntime } from '../../apps/worker/src/runtime.ts';
 import { createApp } from '../../apps/api/src/app.ts';
 import { loadConfig, type ApiConfig } from '../../apps/api/src/config/env.ts';
 import { createRedis } from '../../apps/api/src/config/redis.ts';
@@ -63,6 +65,30 @@ export async function startApi(overrides: Partial<ApiConfig> = {}, { queuePrefix
       redis.disconnect();
     },
   };
+}
+
+/** Environment for a worker that shares the given API's database and queues. */
+export function workerEnv(api: TestApi, env: Record<string, string> = {}): Record<string, string> {
+  return {
+    NODE_ENV: 'test',
+    DATABASE_URL: api.config.DATABASE_URL,
+    REDIS_URL: api.config.REDIS_URL,
+    QUEUE_PREFIX: api.queuePrefix,
+    WORKER_LOCK_MS: '2000',
+    ...env,
+  };
+}
+
+/** Starts a worker inside the test process. */
+export async function startWorker(
+  api: TestApi,
+  env: Record<string, string> = {},
+  options: ConstructorParameters<typeof WorkerRuntime>[2] = {},
+): Promise<WorkerRuntime> {
+  const logger = createLogger({ service: 'worker', destination: { write: (line) => void api.logs.push(line) } });
+  const worker = new WorkerRuntime(loadWorkerConfig(workerEnv(api, env)), logger, options);
+  await worker.start();
+  return worker;
 }
 
 export type TestApi = Awaited<ReturnType<typeof startApi>>;

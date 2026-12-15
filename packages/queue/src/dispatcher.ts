@@ -1,4 +1,5 @@
 import type { Job, PrismaClient } from '@taskflow/database';
+import { WORKER_OFFLINE_AFTER_MS } from '@taskflow/shared';
 import type { Logger } from '@taskflow/shared/node';
 import type { JobQueues } from './job-queues.ts';
 
@@ -97,22 +98,38 @@ export class Dispatcher {
     return total;
   }
 
-  /** Restores queued and scheduled jobs that Redis has lost, for example after a flush or crash. */
+  /**
+   * Restores unfinished jobs that the queue would never deliver, for example after
+   * Redis loses data. Ordinary worker crashes are not handled here: their messages
+   * are still in Redis, and BullMQ redelivers them.
+   */
   async reconcile(): Promise<number> {
     const { prisma, queues, logger } = this.#deps;
+    const workerGoneSince = new Date(Date.now() - WORKER_OFFLINE_AFTER_MS);
     let restored = 0;
     let cursor: string | undefined;
     while (queues.available) {
       const jobs: Job[] = await prisma.job.findMany({
-        where: { status: { in: ['QUEUED', 'SCHEDULED'] }, id: { gt: cursor } },
+        where: {
+          id: { gt: cursor },
+          OR: [
+            { status: { in: ['QUEUED', 'SCHEDULED', 'RETRYING'] } },
+            {
+              status: 'RUNNING',
+              // Leave the job alone while a live worker may still finish it.
+              executions: { none: { status: 'RUNNING', worker: { lastHeartbeatAt: { gt: workerGoneSince } } } },
+            },
+          ],
+        },
         orderBy: { id: 'asc' },
         take: this.#options.batchSize,
       });
-      const missing = await queues.missing(jobs);
-      // A job may start, finish and leave Redis during this check. The worker's
-      // conditional claim then rejects the extra message.
-      if (missing.length > 0) await queues.add(missing);
-      restored += missing.length;
+      const lost = await queues.undeliverable(jobs);
+      // A job may finish normally during this check. The worker's conditional
+      // claim then rejects the extra message.
+      for (const job of lost) await queues.remove(job);
+      if (lost.length > 0) await queues.add(lost);
+      restored += lost.length;
       cursor = jobs.at(-1)?.id;
       if (jobs.length < this.#options.batchSize) break;
     }

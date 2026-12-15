@@ -1,4 +1,4 @@
-import type { JobArtifact, PrismaClient } from '@taskflow/database';
+import { StorageQuotaError, storeArtifact, type JobArtifact, type PrismaClient } from '@taskflow/database';
 import { FINISHED_STATUSES } from '@taskflow/shared';
 import type { AppContext } from '../../context.ts';
 import { audit } from '../../utils/audit.ts';
@@ -33,21 +33,17 @@ export function createFilesService({ config, prisma }: AppContext) {
       if (data.length === 0) throw badRequest('The file is empty');
       if (!matchesContentType(data, contentType)) throw badRequest(`The file content is not valid ${contentType}`);
 
-      return prisma.$transaction(async (tx) => {
-        // Locking the user row makes concurrent uploads queue up, so they cannot
-        // all pass the quota check together.
-        await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
-        const used = await tx.jobArtifact.aggregate({ where: { userId }, _sum: { sizeBytes: true } });
-        if ((used._sum.sizeBytes ?? 0) + data.length > config.MAX_STORAGE_BYTES_PER_USER) {
-          throw new AppError(413, 'STORAGE_QUOTA_EXCEEDED', 'Storage limit reached. Delete some files first.');
-        }
-        const artifact = await tx.jobArtifact.create({
-          data: { userId, kind: 'INPUT', fileName, contentType, sizeBytes: data.length, data: new Uint8Array(data) },
-          omit: { data: true },
+      try {
+        return await prisma.$transaction(async (tx) => {
+          const file = { userId, kind: 'INPUT' as const, fileName, contentType, data };
+          const artifact = await storeArtifact(tx, file, config.MAX_STORAGE_BYTES_PER_USER);
+          await audit(tx, { userId, action: 'artifact.uploaded', resourceType: 'artifact', resourceId: artifact.id });
+          return artifact;
         });
-        await audit(tx, { userId, action: 'artifact.uploaded', resourceType: 'artifact', resourceId: artifact.id });
-        return artifact;
-      });
+      } catch (err) {
+        if (err instanceof StorageQuotaError) throw new AppError(413, 'STORAGE_QUOTA_EXCEEDED', err.message);
+        throw err;
+      }
     },
 
     async get(userId: string, id: string): Promise<JobArtifact> {

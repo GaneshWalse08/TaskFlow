@@ -75,19 +75,24 @@ export class JobQueues {
     });
   }
 
-  /** Returns the jobs that have no entry in Redis. */
-  missing<T extends QueueableJob>(jobs: readonly T[]): Promise<T[]> {
+  /**
+   * Returns unfinished jobs that the queue will never deliver: either Redis has no
+   * entry, or it considers the entry finished although PostgreSQL does not.
+   */
+  undeliverable<T extends QueueableJob>(jobs: readonly T[]): Promise<T[]> {
     return this.#run(async () => {
       if (jobs.length === 0) return [];
       const pipeline = this.#redis.pipeline();
       for (const job of jobs) {
-        pipeline.exists(this.#queues[PRIORITY_ROUTES[job.priority].queue].toKey(queueMessageId(job)));
+        const key = this.#queues[PRIORITY_ROUTES[job.priority].queue].toKey(queueMessageId(job));
+        pipeline.hmget(key, 'name', 'finishedOn');
       }
       const results = (await pipeline.exec()) ?? [];
       return jobs.filter((_job, i) => {
-        const [err, exists] = results[i] ?? [new Error('No reply')];
+        const [err, reply] = results[i] ?? [new Error('No reply')];
         if (err) throw err;
-        return exists === 0;
+        const [name, finishedOn] = reply as [string | null, string | null];
+        return name === null || finishedOn !== null;
       });
     });
   }

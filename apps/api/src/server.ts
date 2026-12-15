@@ -13,7 +13,7 @@ const logger = createLogger({ service: 'api', level: config.LOG_LEVEL, pretty: c
 const prisma = createPrismaClient(config.DATABASE_URL);
 const redis = createRedis(config.REDIS_URL, logger);
 
-const queues = new JobQueues(redis);
+const queues = new JobQueues(redis, { prefix: config.QUEUE_PREFIX });
 const dispatcher = new Dispatcher({ prisma, queues, logger });
 redis.on('ready', () => dispatcher.recover());
 dispatcher.start();

@@ -51,6 +51,11 @@ export function jobRoutes(ctx: AppContext): Router {
     res.status(204).end();
   });
 
+  router.post('/jobs/:id/retry', async (req, res) => {
+    const { id } = validate(idParamSchema, req.params);
+    res.json({ data: await service.retry(currentUser(req).id, id) });
+  });
+
   router.post('/jobs/:id/cancel', async (req, res) => {
     const { id } = validate(idParamSchema, req.params);
     res.json({ data: await service.cancel(currentUser(req).id, id) });

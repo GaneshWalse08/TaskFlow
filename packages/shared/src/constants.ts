@@ -25,5 +25,17 @@ export const JOB_STATUSES = [
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
+export const EXECUTION_STATUSES = [
+  'RUNNING',
+  'COMPLETED',
+  'FAILED',
+  'TIMED_OUT',
+  /** The worker disappeared, and the job was given to another one. */
+  'STALLED',
+  /** The worker shut down before the attempt finished, and handed the job back. */
+  'INTERRUPTED',
+] as const;
+export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
+
 export const BACKOFF_TYPES = ['FIXED', 'EXPONENTIAL'] as const;
 export type BackoffType = (typeof BACKOFF_TYPES)[number];

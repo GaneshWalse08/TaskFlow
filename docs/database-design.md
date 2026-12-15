@@ -8,7 +8,12 @@ PostgreSQL with Prisma. The schema is in [`schema.prisma`](../packages/database/
 |---|---|---|
 | `User` | Account, role, timezone, job defaults | Unique `email`, stored in lower case |
 | `Job` | What to run, and its current status | Unique `(userId, idempotencyKey)` |
-| `JobArtifact` | Uploaded inputs, later also outputs | Size-capped by the API |
+| `JobExecution` | One row per attempt, never reused | Unique `(jobId, runNumber, attemptNumber)` |
+| `ExecutionLog` | Log lines of an attempt | At most 200 per attempt |
+| `Worker` | One row per worker process start | |
+| `SideEffect` | Remembers actions on other systems | Primary key is the idempotency key |
+| `SimulatedEmail` | Stands in for an external email provider | Unique `idempotencyKey` |
+| `JobArtifact` | Uploaded inputs and generated outputs | Unique `executionId`; size-capped per user |
 | `AuditLog` | Who did what | `userId` becomes null if the user is deleted |
 
 Job indexes:
@@ -22,9 +27,6 @@ Job indexes:
 
 | Table | Phase | Purpose |
 |---|---|---|
-| `Worker` | 5 | Registered workers and heartbeats |
-| `JobExecution`, `ExecutionLog` | 5 | One row per attempt, unique on `(jobId, runNumber, attemptNumber)` |
-| `SideEffect` | 6 | Idempotency records, unique by key |
 | `JobSchedule` | 7 | Recurring schedules; each trigger unique on `(scheduleId, scheduledFor)` |
 | `QueueSnapshot` | 10 | Queue depth over time |
 
@@ -33,5 +35,7 @@ Job indexes:
 - **IDs are UUIDv7.** They are hard to guess, and because they are time-ordered they index better than random UUIDs.
 - **Timestamps are `timestamptz`**, stored in UTC and converted only for display.
 - **Payloads are `jsonb`.** Each job type has a different shape, and Zod validates it before storage.
+- **Worker totals are counted from executions** rather than stored, so they cannot drift.
+- **A result, its output file and the new job status are saved in one transaction.**
 - **Deleting a job archives it**, so history and analytics stay complete.
 - **An action and its audit record share a transaction**, so neither exists without the other.

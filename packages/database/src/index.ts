@@ -1,6 +1,7 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from './generated/client.ts';
 
+export * from './artifacts.ts';
 export * from './generated/client.ts';
 
 export function createPrismaClient(connectionString: string, { maxConnections = 10 } = {}): PrismaClient {

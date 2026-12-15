@@ -28,6 +28,14 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
     return prisma.job.findUniqueOrThrow({ where: { id: job.id } });
   }
 
+  async function assertUserHasRoom(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    const pending = await tx.job.count({ where: { userId, status: { notIn: [...FINISHED_STATUSES] } } });
+    if (pending >= config.MAX_PENDING_JOBS_PER_USER) {
+      const message = `You already have ${pending} unfinished jobs. Cancel some or wait for them to finish.`;
+      throw new AppError(429, 'PENDING_JOB_LIMIT', message);
+    }
+  }
+
   /** The database decides whether a message is valid, so failing to remove one is harmless. */
   async function dropMessage(job: Pick<Job, 'id' | 'priority' | 'dispatchVersion'>): Promise<void> {
     await queues.remove(job).catch((err: unknown) => logger.debug({ err, jobId: job.id }, 'Queue message not removed'));
@@ -113,11 +121,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
           }
         }
 
-        const pending = await tx.job.count({ where: { userId: user.id, status: { notIn: [...FINISHED_STATUSES] } } });
-        if (pending >= config.MAX_PENDING_JOBS_PER_USER) {
-          const message = `You already have ${pending} unfinished jobs. Cancel some or wait for them to finish.`;
-          throw new AppError(429, 'PENDING_JOB_LIMIT', message);
-        }
+        await assertUserHasRoom(tx, user.id);
 
         const created = await tx.job.create({ data });
         await audit(tx, {
@@ -187,6 +191,24 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
       );
       await dropMessage(job);
       return job;
+    },
+
+    /** Starts a new run with a full set of attempts. Earlier runs stay in the history. */
+    async retry(userId: string, id: string): Promise<Job> {
+      await assertSystemHasRoom();
+      await assertUserHasRoom(prisma, userId);
+      const job = await changeIf(
+        userId,
+        id,
+        { status: { in: ['FAILED', 'TIMED_OUT'] }, archivedAt: null },
+        { status: 'CREATED', queuedAt: null, scheduledAt: null, runNumber: { increment: 1 }, dispatchVersion: { increment: 1 } },
+        'job.retried',
+        (current) =>
+          current.archivedAt
+            ? conflict('JOB_ARCHIVED', 'An archived job cannot be retried')
+            : conflict('JOB_NOT_RETRYABLE', `A job with status ${current.status} cannot be retried`),
+      );
+      return enqueue(job);
     },
 
     /** Hides a finished job but keeps the record, so history and analytics stay complete. */

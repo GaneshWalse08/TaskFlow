@@ -12,10 +12,10 @@ describe('job state machine', () => {
   it('allows retry after failure but never after completion or cancellation', () => {
     expect(canTransition('RUNNING', 'RETRYING')).toBe(true);
     expect(canTransition('RETRYING', 'RUNNING')).toBe(true);
-    expect(canTransition('FAILED', 'QUEUED')).toBe(true);
-    expect(canTransition('TIMED_OUT', 'QUEUED')).toBe(true);
-    expect(canTransition('COMPLETED', 'QUEUED')).toBe(false);
-    expect(canTransition('CANCELLED', 'QUEUED')).toBe(false);
+    expect(canTransition('FAILED', 'CREATED')).toBe(true);
+    expect(canTransition('TIMED_OUT', 'CREATED')).toBe(true);
+    expect(canTransition('COMPLETED', 'CREATED')).toBe(false);
+    expect(canTransition('CANCELLED', 'CREATED')).toBe(false);
   });
 
   it('only lets jobs that are not executing be cancelled', () => {

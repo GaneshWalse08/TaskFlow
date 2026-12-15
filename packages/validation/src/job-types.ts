@@ -10,10 +10,13 @@ const emailPayload = z.strictObject({
   body: z.string().min(1).max(20_000),
 });
 
+/** The PDF standard fonts cover Western European text only, so other scripts are refused up front. */
+const pdfText = z.string().regex(/^[\t\n\r\x20-\x7e\xa0-\xff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026\u20ac\u2122]*$/, 'PDF reports support Latin text only');
+
 const pdfPayload = z.strictObject({
-  title: z.string().trim().min(1).max(200),
+  title: pdfText.trim().min(1).max(200),
   sections: z
-    .array(z.strictObject({ heading: z.string().trim().min(1).max(200), body: z.string().max(10_000) }))
+    .array(z.strictObject({ heading: pdfText.trim().min(1).max(200), body: pdfText.max(10_000) }))
     .min(1)
     .max(50),
 });
@@ -168,3 +171,11 @@ export const JOB_TYPE_REGISTRY: Readonly<Record<JobType, JobTypeDefinition>> = {
     payloadSchema: demoPayload,
   },
 };
+
+export type EmailPayload = z.infer<typeof emailPayload>;
+export type PdfPayload = z.infer<typeof pdfPayload>;
+export type ImagePayload = z.infer<typeof imagePayload>;
+export type CsvPayload = z.infer<typeof csvPayload>;
+export type TransformPayload = z.infer<typeof transformPayload>;
+export type HttpPayload = z.infer<typeof httpPayload>;
+export type DemoPayload = z.infer<typeof demoPayload>;

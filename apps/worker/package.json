@@ -1,0 +1,28 @@
+{
+  "name": "@taskflow/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --watch-preserve-output --import tsx src/worker.ts",
+    "build": "node ../../scripts/bundle.mjs src/worker.ts src/engine/thread.ts",
+    "start": "node dist/worker.js"
+  },
+  "dependencies": {
+    "@taskflow/database": "0.1.0",
+    "@taskflow/queue": "0.1.0",
+    "@taskflow/shared": "0.1.0",
+    "@taskflow/validation": "0.1.0",
+    "bullmq": "6.7.14",
+    "csv-parse": "7.0.3",
+    "ioredis": "6.2.0",
+    "pdfkit": "0.21.0",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "0.17.7",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16"
+  }
+}

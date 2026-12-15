@@ -6,6 +6,7 @@ import { Router } from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { z } from 'zod';
 import { SESSION_COOKIE } from '../auth/session.ts';
+import { listExecutionsSchema } from '../executions/executions.routes.ts';
 import { UPLOAD_TYPES } from '../files/files.service.ts';
 import { inspectQueueSchema } from '../queues/queues.routes.ts';
 
@@ -55,6 +56,13 @@ const operations: Record<string, Operation> = {
   'patch /api/jobs/{id}': { tag: 'Jobs', summary: 'Edit a job that is not ready to run yet', body: updateJobSchema, ok: 200, errors: [400, 404, 409] },
   'delete /api/jobs/{id}': { tag: 'Jobs', summary: 'Archive a finished job', ok: 204, errors: [404, 409] },
   'post /api/jobs/{id}/cancel': { tag: 'Jobs', summary: 'Cancel a job that is not running', ok: 200, errors: [404, 409] },
+  'post /api/jobs/{id}/retry': { tag: 'Jobs', summary: 'Run a failed or timed out job again', ok: 200, errors: [404, 409, 503] },
+  'get /api/jobs/{id}/executions': { tag: 'Executions', summary: 'Every attempt for one job', ok: 200, errors: [404] },
+  'get /api/executions': { tag: 'Executions', summary: 'Search execution history', query: listExecutionsSchema, ok: 200, errors: [400] },
+  'get /api/executions/{id}/logs': { tag: 'Executions', summary: 'Log lines of one attempt', ok: 200, errors: [404] },
+  'get /api/workers': { tag: 'Workers', summary: 'Workers seen in the last 24 hours', ok: 200 },
+  'get /api/workers/health': { tag: 'Workers', summary: 'Available workers and capacity', ok: 200 },
+  'get /api/workers/{id}': { tag: 'Workers', summary: 'One worker', ok: 200, errors: [404] },
   'post /api/files': { tag: 'Files', summary: 'Upload an image or CSV as the raw request body', upload: true, ok: 201, errors: [400, 413, 415] },
   'get /api/artifacts/{id}': { tag: 'Files', summary: 'Download a file', ok: 200, errors: [404] },
   'delete /api/artifacts/{id}': { tag: 'Files', summary: 'Delete a file', ok: 204, errors: [404, 409] },

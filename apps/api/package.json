@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch --watch-preserve-output --import tsx src/server.ts",
-    "build": "node build.mjs",
+    "build": "node ../../scripts/bundle.mjs src/server.ts",
     "start": "node dist/server.js"
   },
   "dependencies": {

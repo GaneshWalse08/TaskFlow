@@ -24,6 +24,12 @@ Interactive documentation is at `/api/docs/`, and the OpenAPI document at `/api/
 | `GET /api/jobs` | List; filter by `status`, `type`, `priority`, `search`, `createdFrom`, `createdTo`, `archived`; page with `page`, `pageSize` |
 | `GET /api/jobs/:id`, `PATCH /api/jobs/:id` | View or edit |
 | `POST /api/jobs/:id/cancel` | Cancel |
+| `POST /api/jobs/:id/retry` | Run a failed or timed out job again |
+| `GET /api/jobs/:id/executions` | Every attempt for a job |
+| `GET /api/executions` | Search history by `status`, `type`, `jobId`, `workerId`, `startedFrom`, `startedTo`, `minDurationMs`, `maxDurationMs` |
+| `GET /api/executions/:id/logs` | Log lines of one attempt |
+| `GET /api/workers`, `GET /api/workers/:id` | Workers and their current state |
+| `GET /api/workers/health` | Available workers and total capacity |
 | `DELETE /api/jobs/:id` | Archive a finished job |
 | `GET /api/queues`, `GET /api/queues/:name/stats` | Live queue counts |
 | `GET /api/queues/:name/jobs` | Queue entries by `state`; administrators only |
