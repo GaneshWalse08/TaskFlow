@@ -24,6 +24,7 @@ A worker always updates PostgreSQL first and BullMQ second. If it dies in betwee
 | PostgreSQL unavailable when a job ends | Saving the result is retried for about 9 seconds, then the job runs again | No |
 | Redis restarts | Workers reconnect and continue | No |
 | Redis loses its data | The API restores unfinished jobs from PostgreSQL | No |
+| The API stops while schedules are due | One catch-up job per schedule when it returns | Not applicable |
 | A job loses its worker 3 times | Job fails, because it is probably the cause | Not applicable |
 
 Backoff is fixed or exponential. With a 2 second delay, exponential waits 2, 4, then 8 seconds. A manual retry starts a new run with a full set of attempts, and earlier runs stay in the history.

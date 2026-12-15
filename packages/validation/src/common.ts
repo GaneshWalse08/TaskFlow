@@ -15,6 +15,8 @@ export function isStorable(value: unknown): boolean {
 
 export const timezoneSchema = z.string().max(64).refine(
   (tz) => {
+    // Intl accepts offsets too, but PostgreSQL reads "+05:30" as five and a half hours behind UTC.
+    if (/^[+-]/.test(tz)) return false;
     try {
       new Intl.DateTimeFormat('en', { timeZone: tz });
       return true;

@@ -51,6 +51,8 @@ export function authRoutes(ctx: AppContext): Router {
     // Other sessions end; this one continues with a fresh token.
     startSession(res, user, config);
     res.json({ data: toPublicUser(user) });
+    // Live connections were authorised by the old token. This page reconnects with its new one.
+    ctx.events.publish({ kind: 'sessions-ended', userId: user.id });
   });
 
   return router;

@@ -1,10 +1,12 @@
 import { QUEUE_NAMES } from '@taskflow/queue';
 import {
-  changePasswordSchema, createJobSchema, listJobsSchema, loginSchema, registerSchema, updateJobSchema, updateProfileSchema,
+  changePasswordSchema, createJobSchema, createScheduleSchema, listJobsSchema, loginSchema, previewScheduleSchema,
+  registerSchema, updateJobSchema, updateProfileSchema, updateScheduleSchema,
 } from '@taskflow/validation';
 import { Router } from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { z } from 'zod';
+import { analyticsSchema } from '../analytics/analytics.routes.ts';
 import { SESSION_COOKIE } from '../auth/session.ts';
 import { listExecutionsSchema } from '../executions/executions.routes.ts';
 import { UPLOAD_TYPES } from '../files/files.service.ts';
@@ -49,6 +51,7 @@ const operations: Record<string, Operation> = {
   'get /api/auth/me': { tag: 'Auth', summary: 'Current user', ok: 200 },
   'patch /api/auth/me': { tag: 'Auth', summary: 'Update profile and job defaults', body: updateProfileSchema, ok: 200, errors: [400] },
   'post /api/auth/change-password': { tag: 'Auth', summary: 'Change password and end other sessions', body: changePasswordSchema, ok: 200, errors: [400] },
+  'get /api/system': { tag: 'System', summary: 'Name of this installation', ok: 200 },
   'get /api/job-types': { tag: 'Jobs', summary: 'Job types and their payload schemas', ok: 200 },
   'post /api/jobs': { tag: 'Jobs', summary: 'Create a job (200 when an idempotency key is replayed)', body: createJobSchema, ok: 201, errors: [400, 409, 503] },
   'get /api/jobs': { tag: 'Jobs', summary: 'List, search and filter jobs', query: listJobsSchema, ok: 200, errors: [400] },
@@ -57,6 +60,16 @@ const operations: Record<string, Operation> = {
   'delete /api/jobs/{id}': { tag: 'Jobs', summary: 'Archive a finished job', ok: 204, errors: [404, 409] },
   'post /api/jobs/{id}/cancel': { tag: 'Jobs', summary: 'Cancel a job that is not running', ok: 200, errors: [404, 409] },
   'post /api/jobs/{id}/retry': { tag: 'Jobs', summary: 'Run a failed or timed out job again', ok: 200, errors: [404, 409, 503] },
+  'post /api/schedules': { tag: 'Schedules', summary: 'Create a recurring schedule', body: createScheduleSchema, ok: 201, errors: [400] },
+  'get /api/schedules': { tag: 'Schedules', summary: 'All your schedules, each with its latest job', ok: 200 },
+  'get /api/schedules/preview': { tag: 'Schedules', summary: 'Next five run times of a cron expression', query: previewScheduleSchema, ok: 200, errors: [400] },
+  'get /api/schedules/{id}': { tag: 'Schedules', summary: 'Schedule details and next five run times', ok: 200, errors: [404] },
+  'patch /api/schedules/{id}': { tag: 'Schedules', summary: 'Change future runs', body: updateScheduleSchema, ok: 200, errors: [400, 404, 409] },
+  'delete /api/schedules/{id}': { tag: 'Schedules', summary: 'Delete a schedule and keep its jobs', ok: 204, errors: [404] },
+  'post /api/schedules/{id}/pause': { tag: 'Schedules', summary: 'Stop creating jobs', ok: 200, errors: [404, 409] },
+  'post /api/schedules/{id}/resume': { tag: 'Schedules', summary: 'Continue from the next run', ok: 200, errors: [404, 409] },
+  'get /api/analytics/overview': { tag: 'Analytics', summary: 'Your job counts and the last 24 hours', ok: 200 },
+  'get /api/analytics/jobs': { tag: 'Analytics', summary: 'Your executions over time, by type and by failure', query: analyticsSchema, ok: 200, errors: [400] },
   'get /api/jobs/{id}/executions': { tag: 'Executions', summary: 'Every attempt for one job', ok: 200, errors: [404] },
   'get /api/executions': { tag: 'Executions', summary: 'Search execution history', query: listExecutionsSchema, ok: 200, errors: [400] },
   'get /api/executions/{id}/logs': { tag: 'Executions', summary: 'Log lines of one attempt', ok: 200, errors: [404] },

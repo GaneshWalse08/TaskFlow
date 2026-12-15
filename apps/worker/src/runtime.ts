@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createPrismaClient, type PrismaClient } from '@taskflow/database';
-import { QUEUE_NAMES, type QueueMessage, type QueueName } from '@taskflow/queue';
+import { EventPublisher, QUEUE_NAMES, type QueueMessage, type QueueName } from '@taskflow/queue';
 import type { Logger } from '@taskflow/shared/node';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -44,11 +44,12 @@ export class WorkerRuntime {
     });
     this.#logConnectionChanges();
 
+    const events = new EventPublisher(this.#redis, this.#logger, { prefix: config.QUEUE_PREFIX });
     const limits = { HTTP_REQUEST: config.HTTP_JOBS_PER_MINUTE, EMAIL_SIMULATION: config.EMAIL_JOBS_PER_MINUTE };
     this.#processor = new JobProcessor({
       workerId: this.id,
       prisma: this.#prisma,
-      store: new ExecutionStore(this.#prisma, config.MAX_STORAGE_BYTES_PER_USER),
+      store: new ExecutionStore(this.#prisma, events, config.MAX_STORAGE_BYTES_PER_USER),
       limiter: new StartLimiter(this.#redis, limits, config.QUEUE_PREFIX),
       handlers: handlers(this.#prisma),
       logger: this.#logger,
@@ -57,6 +58,7 @@ export class WorkerRuntime {
     this.#heartbeat = new Heartbeat({
       prisma: this.#prisma,
       redis: this.#redis,
+      events,
       logger: this.#logger,
       workerId: this.id,
       activeCount: () => this.#processor.activeCount,

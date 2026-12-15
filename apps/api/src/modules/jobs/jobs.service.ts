@@ -1,18 +1,18 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Job, Prisma, PrismaClient, User } from '@taskflow/database';
-import { FINISHED_STATUSES, statusesThatCanBecome, type JobType } from '@taskflow/shared';
-import { JOB_TYPE_REGISTRY, type CreateJobInput, type ListJobsQuery, type UpdateJobInput } from '@taskflow/validation';
+import { FINISHED_STATUSES, statusesThatCanBecome } from '@taskflow/shared';
+import type { CreateJobInput, ListJobsQuery, UpdateJobInput } from '@taskflow/validation';
 import type { AppContext } from '../../context.ts';
 import { audit } from '../../utils/audit.ts';
 import { AppError, conflict, notFound } from '../../utils/errors.ts';
-import { validate } from '../../utils/validate.ts';
-import { assertUsableFile, IMAGE_TYPES } from '../files/files.service.ts';
+import { contains } from '../../utils/search.ts';
+import { checkPayload } from './payload.ts';
 
 /**
  * Every query here filters by userId. A job owned by someone else looks exactly
  * like a job that does not exist.
  */
-export function createJobsService({ config, prisma, queues, dispatcher, logger }: AppContext) {
+export function createJobsService({ config, prisma, queues, dispatcher, events, logger }: AppContext) {
   const assertSystemHasRoom = pendingJobsGuard(prisma, config.MAX_PENDING_JOBS_TOTAL);
 
   /**
@@ -41,15 +41,6 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
     await queues.remove(job).catch((err: unknown) => logger.debug({ err, jobId: job.id }, 'Queue message not removed'));
   }
 
-  async function checkPayload(userId: string, type: JobType, payload: unknown): Promise<Prisma.InputJsonObject> {
-    const parsed = validate(JOB_TYPE_REGISTRY[type].payloadSchema, payload, ['payload']);
-    if (typeof parsed.fileId === 'string') {
-      await assertUsableFile(prisma, userId, parsed.fileId, type === 'IMAGE_RESIZE' ? IMAGE_TYPES : ['text/csv']);
-    }
-    // Round trip drops keys set to undefined, matching what the database returns.
-    return JSON.parse(JSON.stringify(parsed)) as Prisma.InputJsonObject;
-  }
-
   async function get(userId: string, id: string): Promise<Job> {
     const job = await prisma.job.findFirst({ where: { id, userId } });
     if (!job) throw notFound('Job');
@@ -73,7 +64,10 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
       if (job) await audit(tx, { userId, action, resourceType: 'job', resourceId: id });
       return job;
     });
-    if (changed) return changed;
+    if (changed) {
+      events.job(changed);
+      return changed;
+    }
     throw refusal(await get(userId, id));
   }
 
@@ -81,7 +75,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
     get,
 
     async create(user: User, input: CreateJobInput): Promise<{ job: Job; replayed: boolean }> {
-      const payload = await checkPayload(user.id, input.type, input.payload);
+      const payload = await checkPayload(prisma, user.id, input.type, input.payload);
       const data = {
         userId: user.id,
         name: input.name,
@@ -133,20 +127,20 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
         });
         return { job: created, replayed: false };
       });
-      return { job: replayed ? job : await enqueue(job), replayed };
+      if (replayed) return { job, replayed };
+      events.job(job);
+      return { job: await enqueue(job), replayed };
     },
 
     async list(userId: string, query: ListJobsQuery) {
       const where: Prisma.JobWhereInput = {
         userId,
-        status: query.status,
+        status: { in: query.status },
         type: query.type,
         priority: query.priority,
+        scheduleId: query.scheduleId,
         archivedAt: query.archived ? { not: null } : null,
-        // Prisma passes % and _ through to LIKE, so they are escaped to match literally.
-        name: query.search
-          ? { contains: query.search.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' }
-          : undefined,
+        name: query.search ? contains(query.search) : undefined,
         createdAt: { gte: query.createdFrom, lte: query.createdTo },
       };
       const [jobs, total] = await prisma.$transaction([
@@ -160,7 +154,14 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
         }),
         prisma.job.count({ where }),
       ]);
-      return { jobs, total };
+      const attempts = await prisma.jobExecution.groupBy({
+        by: ['jobId', 'runNumber'],
+        where: { jobId: { in: jobs.map((job) => job.id) } },
+        _count: true,
+      });
+      const attemptsInRun = (job: { id: string; runNumber: number }) =>
+        attempts.find(({ jobId, runNumber }) => jobId === job.id && runNumber === job.runNumber)?._count ?? 0;
+      return { jobs: jobs.map((job) => ({ ...job, attempts: attemptsInRun(job) })), total };
     },
 
     /** Allowed until the job is ready to run. The edited job is queued again under a new version. */
@@ -169,7 +170,7 @@ export function createJobsService({ config, prisma, queues, dispatcher, logger }
       const before = await get(userId, id);
       const data: Prisma.JobUpdateManyMutationInput = {
         ...fields,
-        ...(payload === undefined ? {} : { payload: await checkPayload(userId, before.type, payload) }),
+        ...(payload === undefined ? {} : { payload: await checkPayload(prisma, userId, before.type, payload) }),
         status: 'CREATED',
         dispatchVersion: { increment: 1 },
       };

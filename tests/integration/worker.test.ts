@@ -211,7 +211,7 @@ describe('ownership of an attempt', () => {
     const { id: workerId } = await api.prisma.worker.create({
       data: { name: 'w', hostname: 'h', processId: 1, concurrency: 1 },
     });
-    const store = new ExecutionStore(api.prisma, 1000);
+    const store = new ExecutionStore(api.prisma, api.ctx.events, 1000);
     const results = [];
     for (let i = 0; i < count; i++) results.push(await store.claim({ jobId: id, dispatchVersion: 1 }, workerId));
     return { id, store, workerId, results };

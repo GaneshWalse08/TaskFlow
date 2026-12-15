@@ -12,10 +12,12 @@ A distributed job scheduling and processing platform. Users submit background jo
 | 4. Redis and BullMQ queues | Implemented and tested |
 | 5. Distributed workers | Implemented and tested |
 | 6. Failure recovery | Implemented and tested |
-| 7. Scheduling | Not started |
-| 8-12. Dashboard, real-time, analytics, benchmarks, deployment | Not started |
+| 7. Scheduling | Implemented and tested |
+| 8. Dashboard | Implemented; pages checked in a browser, no automated browser tests yet (Phase 11) |
+| 9. Real-time updates | Implemented and tested |
+| 10-12. Further analytics and observability, benchmarks, deployment | Not started |
 
-Jobs run on two or more independent workers, with retries, timeouts and crash recovery. The web app is still only a service status page, so use the API documentation page to create jobs. Recurring schedules arrive in Phase 7.
+Jobs run now, at a chosen time, or on a cron schedule, on two or more independent workers with retries, timeouts and crash recovery. The dashboard covers jobs, schedules, workers, queues, history and basic analytics, and updates without a page refresh.
 
 ## Quick start
 
@@ -27,7 +29,7 @@ npm run setup               # creates .env with random secrets
 docker compose up --build   # builds and starts everything
 ```
 
-Open <http://localhost:8080> for the status page, or <http://localhost:8080/api/docs/> to try the API.
+Open <http://localhost:8080> and create an account. The API documentation is at <http://localhost:8080/api/docs/>.
 
 ### Developing on the host
 
@@ -66,14 +68,14 @@ Each worker runs 5 jobs at once by default: 2 slots for Critical and High priori
 
 | Path | Contents |
 |---|---|
-| `apps/api` | Express REST API |
+| `apps/api` | Express REST API, live updates, and the scheduler |
 | `apps/worker` | Worker process: execution engine, job handlers, heartbeat |
-| `apps/web` | React app |
-| `packages/shared` | Job states, constants, logging, environment loading |
+| `apps/web` | React dashboard |
+| `packages/shared` | Job states, event types, constants, logging, environment loading |
 | `packages/validation` | Zod schemas and the job type registry |
-| `packages/queue` | Queue configuration, producer and dispatcher |
+| `packages/queue` | Queue configuration, producer, dispatcher, scheduler and events |
 | `packages/database` | Prisma schema, migrations and client |
-| `tests/integration` | API, queue, worker and crash tests |
+| `tests/integration` | API, queue, scheduler, live update, worker and crash tests |
 | `docker` | Dockerfiles and nginx configuration |
 
 ## Documentation

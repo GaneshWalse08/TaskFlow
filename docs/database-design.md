@@ -6,8 +6,9 @@ PostgreSQL with Prisma. The schema is in [`schema.prisma`](../packages/database/
 
 | Table | Purpose | Key constraints |
 |---|---|---|
-| `User` | Account, role, timezone, job defaults | Unique `email`, stored in lower case |
-| `Job` | What to run, and its current status | Unique `(userId, idempotencyKey)` |
+| `User` | Account, role, timezone, job defaults, notification preferences | Unique `email`, stored in lower case |
+| `Job` | What to run, and its current status | Unique `(userId, idempotencyKey)` and `(scheduleId, scheduledFor)` |
+| `JobSchedule` | Recurring schedule and its next run time | |
 | `JobExecution` | One row per attempt, never reused | Unique `(jobId, runNumber, attemptNumber)` |
 | `ExecutionLog` | Log lines of an attempt | At most 200 per attempt |
 | `Worker` | One row per worker process start | |
@@ -21,13 +22,14 @@ Job indexes:
 - `(userId, createdAt)` and `(userId, status, createdAt)` serve the jobs table.
 - `(status, updatedAt)` serves the dispatcher, which looks for jobs that are not queued yet.
 
+The `JobSchedule` index `(isActive, nextRunAt)` serves the scheduler's search for due schedules.
+
 `dispatchVersion` identifies the current queue message for a job; see [Architecture](architecture.md#edits-and-cancellation). `queuedAt` records when a job became ready to run, for measuring waiting time.
 
 ## Planned tables
 
 | Table | Phase | Purpose |
 |---|---|---|
-| `JobSchedule` | 7 | Recurring schedules; each trigger unique on `(scheduleId, scheduledFor)` |
 | `QueueSnapshot` | 10 | Queue depth over time |
 
 ## Decisions

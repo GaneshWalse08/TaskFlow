@@ -1,9 +1,11 @@
 import { createPrismaClient } from '@taskflow/database';
-import { Dispatcher, JobQueues } from '@taskflow/queue';
+import { Dispatcher, EventPublisher, JobQueues, Scheduler } from '@taskflow/queue';
 import { createLogger, loadDotEnv } from '@taskflow/shared/node';
 import { createApp } from './app.ts';
 import { loadConfig } from './config/env.ts';
 import { createRedis } from './config/redis.ts';
+import type { AppContext } from './context.ts';
+import { startRealtime } from './realtime/socket-server.ts';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -14,17 +16,26 @@ const prisma = createPrismaClient(config.DATABASE_URL);
 const redis = createRedis(config.REDIS_URL, logger);
 
 const queues = new JobQueues(redis, { prefix: config.QUEUE_PREFIX });
-const dispatcher = new Dispatcher({ prisma, queues, logger });
+const events = new EventPublisher(redis, logger, { prefix: config.QUEUE_PREFIX });
+const dispatcher = new Dispatcher({ prisma, queues, events, logger });
 redis.on('ready', () => dispatcher.recover());
 dispatcher.start();
+const scheduler = new Scheduler(
+  { prisma, dispatcher, events, logger },
+  { maxPendingPerUser: config.MAX_PENDING_JOBS_PER_USER, maxPendingTotal: config.MAX_PENDING_JOBS_TOTAL },
+);
+scheduler.start();
 
-const server = createApp({ config, prisma, redis, queues, dispatcher, logger }).listen(config.API_PORT, (err) => {
+const ctx: AppContext = { config, prisma, redis, queues, dispatcher, events, logger };
+const server = createApp(ctx).listen(config.API_PORT, (err) => {
   if (err) {
     logger.fatal({ err }, 'API could not start');
     process.exit(1);
   }
   logger.info({ port: config.API_PORT }, 'API listening');
 });
+
+const realtime = startRealtime(server, ctx);
 
 let stopping = false;
 async function shutdown(signal: string): Promise<void> {
@@ -37,7 +48,8 @@ async function shutdown(signal: string): Promise<void> {
   }, SHUTDOWN_TIMEOUT_MS).unref();
 
   // Let requests in progress finish before closing what they depend on.
-  await new Promise((resolve) => server.close(resolve));
+  await realtime.stop();
+  await scheduler.stop();
   await dispatcher.stop();
   await prisma.$disconnect();
   redis.disconnect();

@@ -53,10 +53,13 @@ export function createFilesService({ config, prisma }: AppContext) {
     },
 
     async remove(userId: string, id: string): Promise<void> {
-      const inUse = await prisma.job.count({
-        where: { userId, status: { notIn: [...FINISHED_STATUSES] }, payload: { path: ['fileId'], equals: id } },
-      });
-      if (inUse > 0) throw conflict('FILE_IN_USE', 'An unfinished job uses this file');
+      const usesFile = { userId, payload: { path: ['fileId'], equals: id } };
+      if (await prisma.job.count({ where: { ...usesFile, status: { notIn: [...FINISHED_STATUSES] } } })) {
+        throw conflict('FILE_IN_USE', 'An unfinished job uses this file');
+      }
+      if (await prisma.jobSchedule.count({ where: usesFile })) {
+        throw conflict('FILE_IN_USE', 'A schedule uses this file');
+      }
       await prisma.$transaction(async (tx) => {
         const { count } = await tx.jobArtifact.deleteMany({ where: { id, userId } });
         if (count === 0) throw notFound('File');

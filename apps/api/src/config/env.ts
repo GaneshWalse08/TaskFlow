@@ -7,6 +7,8 @@ const int = (min: number, max: number) => z.coerce.number().int().min(min).max(m
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  /** Shown in the dashboard, so people can tell installations apart. */
+  ENVIRONMENT_NAME: z.string().min(1).max(30).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   API_PORT: int(1, 65535).default(4000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
@@ -28,6 +30,7 @@ const envSchema = z.object({
   RATE_LIMIT_AUTH_PER_15_MIN: int(1, 1_000_000).default(20),
   MAX_PENDING_JOBS_PER_USER: int(1, 10_000_000).default(1000),
   MAX_PENDING_JOBS_TOTAL: int(1, 10_000_000).default(50_000),
+  MAX_SCHEDULES_PER_USER: int(1, 10_000).default(100),
   MAX_FILE_BYTES: int(1, 50_000_000).default(5_242_880),
   MAX_STORAGE_BYTES_PER_USER: int(1, 2_000_000_000).default(52_428_800),
 });

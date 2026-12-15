@@ -88,12 +88,15 @@ model User {
   defaultBackoffType    BackoffType @default(EXPONENTIAL)
   defaultBackoffDelayMs Int         @default(2000)
   defaultTimeoutSeconds Int         @default(60)
+  notifyOnFailure       Boolean     @default(true)
+  notifyOnSuccess       Boolean     @default(false)
   /// Embedded in session tokens. Incrementing it ends every existing session.
   tokenVersion          Int         @default(0)
   createdAt             DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt             DateTime    @updatedAt @db.Timestamptz(3)
 
   jobs      Job[]
+  schedules JobSchedule[]
   artifacts JobArtifact[]
   auditLogs AuditLog[]
 }
@@ -121,18 +124,57 @@ model Job {
   /// When the job became ready to run. Null until then.
   queuedAt        DateTime?   @db.Timestamptz(3)
   archivedAt      DateTime?   @db.Timestamptz(3)
+  /// The recurring schedule that created this job, and the run it stands for.
+  scheduleId      String?     @db.Uuid
+  scheduledFor    DateTime?   @db.Timestamptz(3)
   createdAt       DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Deleting a schedule keeps the jobs it created.
+  schedule JobSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
 
   executions JobExecution[]
 
   @@unique([userId, idempotencyKey])
+  /// One job per run of a schedule, whatever happens to the scheduler.
+  @@unique([scheduleId, scheduledFor])
   @@index([userId, createdAt(sort: Desc)])
   @@index([userId, status, createdAt(sort: Desc)])
   /// For the maintenance loop, which looks for jobs stuck in a status.
   @@index([status, updatedAt])
+}
+
+/// A job template and the times to run it. Each run creates an ordinary Job.
+model JobSchedule {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  userId         String      @db.Uuid
+  name           String
+  description    String?
+  type           JobType
+  payload        Json
+  priority       JobPriority @default(NORMAL)
+  maxAttempts    Int
+  backoffType    BackoffType
+  backoffDelayMs Int
+  timeoutSeconds Int
+  /// Five fields, evaluated in `timezone`.
+  cronExpression String
+  timezone       String
+  isActive       Boolean     @default(true)
+  /// Null while paused.
+  nextRunAt      DateTime?   @db.Timestamptz(3)
+  lastRunAt      DateTime?   @db.Timestamptz(3)
+  lastSkippedAt  DateTime?   @db.Timestamptz(3)
+  lastSkipReason String?
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobs Job[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([isActive, nextRunAt])
 }
 
 /// Uploaded inputs and generated outputs. Kept in PostgreSQL so workers on any

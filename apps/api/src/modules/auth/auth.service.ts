@@ -67,6 +67,8 @@ export function toPublicUser(user: User) {
     defaultBackoffType: user.defaultBackoffType,
     defaultBackoffDelayMs: user.defaultBackoffDelayMs,
     defaultTimeoutSeconds: user.defaultTimeoutSeconds,
+    notifyOnFailure: user.notifyOnFailure,
+    notifyOnSuccess: user.notifyOnSuccess,
     createdAt: user.createdAt,
   };
 }

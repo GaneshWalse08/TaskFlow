@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { createPrismaClient } from '@taskflow/database';
-import { Dispatcher, JobQueues } from '@taskflow/queue';
+import { Dispatcher, EventPublisher, JobQueues, Scheduler } from '@taskflow/queue';
 import { createLogger } from '@taskflow/shared/node';
 import request from 'supertest';
 import { loadWorkerConfig } from '../../apps/worker/src/config/env.ts';
 import { WorkerRuntime } from '../../apps/worker/src/runtime.ts';
 import { createApp } from '../../apps/api/src/app.ts';
 import { loadConfig, type ApiConfig } from '../../apps/api/src/config/env.ts';
+import type { AppContext } from '../../apps/api/src/context.ts';
 import { createRedis } from '../../apps/api/src/config/redis.ts';
 import { testUrls } from './test-env.ts';
 
@@ -27,6 +28,7 @@ export async function startApi(overrides: Partial<ApiConfig> = {}, { queuePrefix
       RATE_LIMIT_AUTH_PER_15_MIN: '100000',
       WEB_ORIGINS: 'http://allowed.test',
     }),
+    QUEUE_PREFIX: queuePrefix,
     ...overrides,
   };
   const logs: string[] = [];
@@ -36,11 +38,20 @@ export async function startApi(overrides: Partial<ApiConfig> = {}, { queuePrefix
   if (!overrides.REDIS_URL) await redis.ping().catch(() => new Promise((resolve) => redis.once('ready', resolve)));
   const queues = new JobQueues(redis, { prefix: queuePrefix });
   // Not started: tests call relay() and reconcile() themselves, to control timing.
-  const dispatcher = new Dispatcher({ prisma, queues, logger }, { relayAfterMs: 0 });
-  const app = createApp({ config, prisma, redis, queues, dispatcher, logger });
+  const events = new EventPublisher(redis, logger, { prefix: queuePrefix });
+  const dispatcher = new Dispatcher({ prisma, queues, events, logger }, { relayAfterMs: 0 });
+  // Also not started. Tests call tick() with the time they want.
+  const scheduler = new Scheduler(
+    { prisma, dispatcher, events, logger },
+    { maxPendingPerUser: config.MAX_PENDING_JOBS_PER_USER, maxPendingTotal: config.MAX_PENDING_JOBS_TOTAL },
+  );
+  const ctx: AppContext = { config, prisma, redis, queues, dispatcher, events, logger };
+  const app = createApp(ctx);
 
   return {
     app,
+    ctx,
+    scheduler,
     config,
     prisma,
     redis,

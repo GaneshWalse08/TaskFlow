@@ -78,6 +78,7 @@ describe('account input', () => {
   it('validates timezones and does not allow changing the role', () => {
     expect(updateProfileSchema.safeParse({ timezone: 'Asia/Kolkata' }).success).toBe(true);
     expect(updateProfileSchema.safeParse({ timezone: 'Mars/Base' }).success).toBe(false);
+    expect(updateProfileSchema.safeParse({ timezone: '+05:30' }).success).toBe(false);
     expect(updateProfileSchema.safeParse({ role: 'ADMIN' }).success).toBe(false);
   });
 });

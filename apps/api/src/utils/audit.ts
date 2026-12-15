@@ -3,7 +3,7 @@ import type { Prisma } from '@taskflow/database';
 interface AuditEntry {
   userId: string;
   action: string;
-  resourceType: 'user' | 'job' | 'artifact';
+  resourceType: 'user' | 'job' | 'schedule' | 'artifact';
   resourceId: string;
   metadata?: Prisma.InputJsonObject;
 }

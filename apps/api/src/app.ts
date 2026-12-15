@@ -9,6 +9,7 @@ import { authenticate } from './middleware/authenticate.ts';
 import { rejectForeignOrigins } from './middleware/csrf.ts';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.ts';
 import { rateLimit } from './middleware/rate-limit.ts';
+import { analyticsRoutes } from './modules/analytics/analytics.routes.ts';
 import { authRoutes } from './modules/auth/auth.routes.ts';
 import { docsRoutes } from './modules/docs/docs.routes.ts';
 import { executionRoutes } from './modules/executions/executions.routes.ts';
@@ -16,6 +17,8 @@ import { fileRoutes } from './modules/files/files.routes.ts';
 import { healthRoutes } from './modules/health/health.routes.ts';
 import { jobRoutes } from './modules/jobs/jobs.routes.ts';
 import { queueRoutes } from './modules/queues/queues.routes.ts';
+import { scheduleRoutes } from './modules/schedules/schedules.routes.ts';
+import { systemRoutes } from './modules/system/system.routes.ts';
 import { workerRoutes } from './modules/workers/workers.routes.ts';
 
 /** Builds the HTTP app without opening a port, so tests can drive it directly. */
@@ -62,11 +65,14 @@ export function createApp(ctx: AppContext): Express {
   app.use(
     '/api',
     authenticate(ctx),
+    systemRoutes(ctx),
     jobRoutes(ctx),
+    scheduleRoutes(ctx),
     executionRoutes(ctx),
     fileRoutes(ctx),
     queueRoutes(ctx),
     workerRoutes(ctx),
+    analyticsRoutes(ctx),
   );
 
   app.use(notFoundHandler);

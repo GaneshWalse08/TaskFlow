@@ -10,6 +10,7 @@
     "@taskflow/database": "0.1.0",
     "@taskflow/shared": "0.1.0",
     "bullmq": "6.7.14",
+    "cron-parser": "5.10.7",
     "ioredis": "6.2.0"
   }
 }

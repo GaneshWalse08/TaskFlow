@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { AppContext } from '../../context.ts';
 import { currentUser } from '../../middleware/authenticate.ts';
 import { notFound } from '../../utils/errors.ts';
+import { contains } from '../../utils/search.ts';
 import { validate } from '../../utils/validate.ts';
 
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
@@ -16,6 +17,8 @@ export const listExecutionsSchema = z.strictObject({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
   status: z.enum(EXECUTION_STATUSES).optional(),
   type: z.enum(JOB_TYPES).optional(),
+  /** Part of the job's name. */
+  search: z.string().trim().min(1).max(120).optional(),
   jobId: z.uuid().optional(),
   workerId: z.uuid().optional(),
   startedFrom: date.optional(),
@@ -48,7 +51,7 @@ export function executionRoutes({ prisma }: AppContext): Router {
   router.get('/executions', async (req, res) => {
     const query = validate(listExecutionsSchema, req.query);
     const where: Prisma.JobExecutionWhereInput = {
-      job: { userId: currentUser(req).id, type: query.type },
+      job: { userId: currentUser(req).id, type: query.type, name: query.search ? contains(query.search) : undefined },
       jobId: query.jobId,
       workerId: query.workerId,
       status: query.status,

@@ -1,13 +1,18 @@
 import type { Job, PrismaClient } from '@taskflow/database';
 import { WORKER_OFFLINE_AFTER_MS } from '@taskflow/shared';
 import type { Logger } from '@taskflow/shared/node';
+import type { EventPublisher } from './events.ts';
 import type { JobQueues } from './job-queues.ts';
 
 interface DispatcherDeps {
   prisma: PrismaClient;
   queues: JobQueues;
+  events: EventPublisher;
   logger: Logger;
 }
+
+/** What an event says about a job. */
+const EVENT_FIELDS = { id: true, userId: true, name: true, type: true, status: true, scheduleId: true } as const;
 
 interface DispatcherOptions {
   relayIntervalMs?: number;
@@ -39,7 +44,7 @@ export class Dispatcher {
   /** Enqueues committed jobs. Throws QueueUnavailableError when Redis is down. */
   async dispatch(jobs: readonly Job[]): Promise<void> {
     if (jobs.length === 0) return;
-    const { prisma, queues } = this.#deps;
+    const { prisma, queues, events } = this.#deps;
     await queues.add(jobs);
 
     const now = new Date();
@@ -51,12 +56,13 @@ export class Dispatcher {
             // A fast worker may have claimed the job already. Then this changes nothing.
             where: { status: 'CREATED', OR: matchVersions(group) },
             data,
-            select: { id: true },
+            select: EVENT_FIELDS,
           });
     const marked = [
       ...(await mark(jobs.filter((job) => !isDelayed(job)), { status: 'QUEUED', queuedAt: now })),
       ...(await mark(jobs.filter(isDelayed), { status: 'SCHEDULED' })),
     ];
+    marked.forEach((job) => events.job(job));
     const markedIds = new Set(marked.map((job) => job.id));
 
     // If a job was cancelled or edited meanwhile, its message is dead. Workers
@@ -78,10 +84,12 @@ export class Dispatcher {
 
   /** Enqueues jobs whose original request could not, and marks due jobs as queued. */
   async relay(): Promise<number> {
-    const { prisma, queues, logger } = this.#deps;
-    await prisma.$executeRaw`
+    const { prisma, queues, events, logger } = this.#deps;
+    const ready = await prisma.$queryRaw<Pick<Job, keyof typeof EVENT_FIELDS>[]>`
       UPDATE "Job" SET "status" = 'QUEUED', "queuedAt" = "scheduledAt", "updatedAt" = now()
-      WHERE "status" = 'SCHEDULED' AND "scheduledAt" <= now()`;
+      WHERE "status" = 'SCHEDULED' AND "scheduledAt" <= now()
+      RETURNING "id", "userId", "name", "type", "status", "scheduleId"`;
+    ready.forEach((job) => events.job(job));
 
     let total = 0;
     while (queues.available) {

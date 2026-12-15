@@ -1,7 +1,7 @@
 import type { User, UserRole } from '@taskflow/database';
 import type { Request, RequestHandler } from 'express';
 import type { AppContext } from '../context.ts';
-import { readSession } from '../modules/auth/session.ts';
+import { SESSION_COOKIE, verifySession } from '../modules/auth/session.ts';
 import { forbidden, unauthorized } from '../utils/errors.ts';
 
 declare module 'express-serve-static-core' {
@@ -16,7 +16,7 @@ declare module 'express-serve-static-core' {
  */
 export function authenticate({ config, prisma }: AppContext): RequestHandler {
   return async (req, _res, next) => {
-    const session = readSession(req, config);
+    const session = verifySession(req.cookies?.[SESSION_COOKIE], config);
     const user = session && (await prisma.user.findUnique({ where: { id: session.userId } }));
     if (!user || user.tokenVersion !== session.tokenVersion) throw unauthorized();
     req.user = user;

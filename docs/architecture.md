@@ -8,7 +8,7 @@ Browser -> nginx (or Vite in development) -> API -> PostgreSQL <- Workers (1..n)
 ```
 
 - **nginx** serves the web app and proxies `/api` and `/health`, so the browser sees one origin. It is the only container with a public port for the application.
-- **The API** validates requests, enforces ownership and stores jobs. It never executes them.
+- **The API** validates requests, enforces ownership and stores jobs. It also turns due schedules into jobs and sends live updates to browsers. It never executes jobs.
 - **PostgreSQL** is the source of truth. Redis delivers work and can be rebuilt from it.
 
 ## Queues
@@ -59,10 +59,51 @@ To add a job type, add its name and payload schema to the registry in `packages/
 
 [Failure recovery](failure-recovery.md) covers crashes, retries, locks and idempotency.
 
-## Planned
+## Scheduling
 
-- Workers will publish events through Redis to the API, which will forward them to browsers over Socket.IO.
-- Recurring schedules will add a `schedule-ticks` queue.
+A job that runs once later is an ordinary job with a delay in BullMQ. A recurring schedule is a `JobSchedule` row that creates a new, separate job each time it is due.
+
+The scheduler runs in every API process and looks for due schedules once a second. For each one, a single PostgreSQL transaction:
+
+1. locks the schedule row, skipping it if another process has it
+2. creates the job
+3. moves `nextRunAt` forward
+
+A crash therefore leaves either both changes or neither, and a restart cannot lose or repeat a run. A unique constraint on `(scheduleId, scheduledFor)` is the second defence. The new job then goes to the queue like any other.
+
+| Situation | What happens |
+|---|---|
+| The API was down for several runs | One catch-up job, not one per missed run |
+| The previous run has not finished | This run is skipped, and the schedule shows why |
+| The user or system has too many unfinished jobs | Skipped, with the reason |
+| The schedule is resumed after a pause | Continues from the next run; runs missed while paused are not made up |
+| The schedule is edited | Future runs change; jobs already created do not |
+| The schedule is deleted | Its jobs and their history stay |
+
+Cron expressions have five fields and are evaluated in the schedule's timezone, including daylight saving changes.
+
+## Live updates
+
+```
+Worker or API -> Redis pub/sub -> every API process -> Socket.IO -> browser -> REST API
+```
+
+**Events are hints, not data.** An event says that a job, schedule, worker or queue changed, and the page reads the current state again through the REST API. A lost, repeated or late event cannot leave wrong data on the page, and the REST API's ownership checks always apply.
+
+| Event | Sent to | Contains |
+|---|---|---|
+| `job`, `schedule` | The owner only | ID; for jobs also name, type and status |
+| `worker` | Every signed-in user | Worker ID and status |
+| `queues` | Every signed-in user | Nothing; at most once a second |
+
+- **Access:** a connection needs the session cookie and an allowed `Origin`. It is closed when the session expires or the password changes. Each user can have 20.
+- **Redis down:** the API closes live connections instead of leaving them silent. Pages show "Polling" and ask for updates every 5 seconds until they can reconnect, then reload their data. While live they still poll every 30 seconds as a safety net.
+- **Many changes at once:** pages refresh at most every 2.5 seconds, and not at all while hidden.
+- **WebSocket only:** a browser stays on one API process, so a load balancer needs no sticky sessions.
+
+## Web app
+
+React with TanStack Query for server data, React Router, Tailwind and shadcn/ui components. Forms use the same Zod schemas as the API. Filters are kept in the URL, so a filtered page can be reloaded or shared.
 
 ## Decisions
 
@@ -72,6 +113,8 @@ To add a job type, add its name and payload schema to the registry in `packages/
 | User loaded from the database on every request | Password and role changes apply immediately | One indexed query per request |
 | Files stored in PostgreSQL | Workers on any host can read them without another service | Larger database, so size is capped per file and per user |
 | Another user's job returns 404, not 403 | Does not reveal that it exists | None significant |
+| Recurring schedules driven by PostgreSQL, not BullMQ's job schedulers | The job and the next run time change in one transaction, so there is no second copy in Redis to keep in step | One small indexed query per second in each API process, and runs can start up to a second late |
+| Live events trigger a new read instead of carrying data | Pages cannot drift from the database, and access rules exist in one place | More REST requests, limited by refresh intervals |
 | Rate limits in Redis, with an in-memory fallback | Shared by all API instances, and still active if Redis fails | During an outage each instance counts separately |
 | Prisma 7.10 and TypeScript 6.0 | Prisma 8 is a release candidate; typescript-eslint does not support TypeScript 7 | Upgrades needed later |
 
@@ -90,6 +133,8 @@ To add a job type, add its name and payload schema to the registry in `packages/
 ## Known limitations
 
 - Logout clears the browser's cookie but does not revoke the token. A copied token works until it expires (8 hours by default) or the password changes.
+- Notifications are kept in the browser, and only for events that arrive while the app is open.
+- Jobs waiting to run can be edited through the API but not in the dashboard.
 - The login limit is per IP address only, so it does not stop guessing spread across many addresses.
 - There is no password reset or email verification.
 - A running job cannot be cancelled. It ends by finishing or timing out.

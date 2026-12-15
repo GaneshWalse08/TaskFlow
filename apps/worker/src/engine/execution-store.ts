@@ -1,5 +1,5 @@
 import { storeArtifact, type Job, type Prisma, type PrismaClient } from '@taskflow/database';
-import type { QueueMessage } from '@taskflow/queue';
+import type { EventPublisher, QueueMessage } from '@taskflow/queue';
 import { statusesThatCanBecome, type JobStatus } from '@taskflow/shared';
 import type { JobResult } from './types.ts';
 
@@ -38,15 +38,18 @@ export interface Failure {
  */
 export class ExecutionStore {
   readonly #prisma: PrismaClient;
+  readonly #events: EventPublisher;
   readonly #maxStorageBytes: number;
 
-  constructor(prisma: PrismaClient, maxStorageBytes: number) {
+  constructor(prisma: PrismaClient, events: EventPublisher, maxStorageBytes: number) {
     this.#prisma = prisma;
+    this.#events = events;
     this.#maxStorageBytes = maxStorageBytes;
   }
 
-  claim({ jobId, dispatchVersion }: QueueMessage, workerId: string): Promise<ClaimResult> {
-    return this.#prisma.$transaction(async (tx): Promise<ClaimResult> => {
+  async claim({ jobId, dispatchVersion }: QueueMessage, workerId: string): Promise<ClaimResult> {
+    let changed: Job | undefined;
+    const result = await this.#prisma.$transaction(async (tx): Promise<ClaimResult> => {
       await lockJob(tx, jobId);
       const job = await tx.job.findUnique({ where: { id: jobId } });
       if (!job || job.dispatchVersion !== dispatchVersion || !CLAIMABLE.includes(job.status)) return { kind: 'stale' };
@@ -70,7 +73,7 @@ export class ExecutionStore {
       const previous = await tx.jobExecution.findMany({ where: run, select: { status: true } });
       const count = (...statuses: string[]) => previous.filter(({ status }) => statuses.includes(status)).length;
       if (count('STALLED') >= MAX_STALLS) {
-        await tx.job.update({ where: { id: jobId }, data: { status: 'FAILED' } });
+        changed = await tx.job.update({ where: { id: jobId }, data: { status: 'FAILED' } });
         return { kind: 'abandoned' };
       }
 
@@ -85,7 +88,7 @@ export class ExecutionStore {
           queueWaitMs: attemptNumber === 1 ? Math.max(0, now.getTime() - readyAt.getTime()) : null,
         },
       });
-      await tx.job.update({ where: { id: jobId }, data: { status: 'RUNNING', queuedAt: readyAt } });
+      changed = await tx.job.update({ where: { id: jobId }, data: { status: 'RUNNING', queuedAt: readyAt } });
       return {
         kind: 'claimed',
         job,
@@ -95,6 +98,8 @@ export class ExecutionStore {
         startedAt: now,
       };
     });
+    if (changed) this.#events.job(changed);
+    return result;
   }
 
   /** Each method below returns false if the attempt no longer belongs to this worker. */
@@ -128,13 +133,13 @@ export class ExecutionStore {
     });
   }
 
-  #close(
+  async #close(
     claim: Claim,
     jobStatus: JobStatus,
     execution: Prisma.JobExecutionUpdateManyMutationInput,
     alsoInTransaction?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<boolean> {
-    return this.#prisma.$transaction(async (tx) => {
+    const closed = await this.#prisma.$transaction(async (tx) => {
       // Same lock order as claim(), so the two cannot deadlock.
       await lockJob(tx, claim.job.id);
       const completedAt = new Date();
@@ -147,6 +152,8 @@ export class ExecutionStore {
       await tx.job.update({ where: { id: claim.job.id }, data: { status: jobStatus } });
       return true;
     });
+    if (closed) this.#events.job({ ...claim.job, status: jobStatus });
+    return closed;
   }
 }
 

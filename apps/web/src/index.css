@@ -1,1 +1,100 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+
+@custom-variant dark (&:is(.dark *));
+
+/* The dashboard has one theme: dark. shadcn components read these names. */
+:root {
+  --radius: 0.5rem;
+  --background: #0b1220;
+  --foreground: #e6ebf5;
+  --card: #111a2b;
+  --card-foreground: #e6ebf5;
+  --popover: #152036;
+  --popover-foreground: #e6ebf5;
+  --primary: #2f6fed;
+  --primary-foreground: #ffffff;
+  --secondary: #1a2640;
+  --secondary-foreground: #e6ebf5;
+  --muted: #17223a;
+  --muted-foreground: #93a1bb;
+  --accent: #1a2640;
+  --accent-foreground: #e6ebf5;
+  --destructive: #d13b45;
+  --border: #22304b;
+  --input: #2a3a59;
+  --ring: #5b8ff5;
+
+  /* Fills for bars, dots and meters. Green and red were checked for colour-blind separation on --card. */
+  --success: #2fae7a;
+  --danger: #d13b45;
+  --warning: #e0a526;
+  --info: #4b8bf4;
+  --idle: #7485a3;
+
+  /* Lighter versions, readable as text. */
+  --success-text: #5fd3a3;
+  --danger-text: #f58a91;
+  --warning-text: #f0c563;
+  --info-text: #8db6fb;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-idle: var(--idle);
+  --color-success-text: var(--success-text);
+  --color-danger-text: var(--danger-text);
+  --color-warning-text: var(--warning-text);
+  --color-info-text: var(--info-text);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background font-sans text-sm text-foreground antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

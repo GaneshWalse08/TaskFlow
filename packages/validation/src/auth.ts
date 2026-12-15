@@ -36,6 +36,8 @@ export const updateProfileSchema = z
     defaultBackoffType: z.enum(BACKOFF_TYPES),
     defaultBackoffDelayMs: backoffDelayMsSchema,
     defaultTimeoutSeconds: timeoutSecondsSchema,
+    notifyOnFailure: z.boolean(),
+    notifyOnSuccess: z.boolean(),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0, 'Provide at least one field to update');

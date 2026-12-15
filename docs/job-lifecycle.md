@@ -26,6 +26,8 @@ TIMED_OUT -> CREATED  (manual retry)
 
 Three transitions are less obvious. `RUNNING -> QUEUED` happens when a worker shuts down and hands unfinished work back. `CREATED -> RUNNING` covers a worker claiming a job before the API has recorded it as queued. `SCHEDULED -> CREATED` happens when a scheduled job is edited and must be queued again.
 
+Every run of a recurring schedule is a separate job that starts at `CREATED`, with its own attempts and history. `scheduledFor` records which run it is.
+
 ## Concurrent changes
 
 Status changes are conditional updates: `UPDATE ... WHERE id = ? AND status IN (allowed)`. If two requests race, PostgreSQL applies exactly one and the other receives a 409. The same rule decides between a user cancelling a job and a worker claiming it.
