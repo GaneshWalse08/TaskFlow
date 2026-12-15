@@ -45,7 +45,7 @@ Say: *the job was not lost, because its queue entry is locked rather than remove
 
 ## 5. Duplicate protection
 
-Say: *a job can run twice, if a worker dies after acting but before recording it. So the email handler stores an idempotency key first. A test kills a worker straight after sending and checks that one email exists.* The test is in [`crash.test.ts`](../tests/integration/crash.test.ts).
+Say: *a job can run twice, if a worker dies after acting but before recording it. So the email handler stores an idempotency key first. A test kills a worker straight after sending and checks that one email exists.* The test is in [`crash.test.js`](../tests/integration/crash.test.js).
 
 ## 6. Schedules
 

@@ -22,7 +22,7 @@ stateDiagram-v2
   COMPLETED --> [*]
 ```
 
-To keep the diagram readable, it leaves out `CANCELLED`, which can follow `CREATED`, `SCHEDULED`, `QUEUED` and `RETRYING`. `COMPLETED` and `CANCELLED` are final. The rules are defined once, in [`job-state.ts`](../packages/shared/src/job-state.ts).
+To keep the diagram readable, it leaves out `CANCELLED`, which can follow `CREATED`, `SCHEDULED`, `QUEUED` and `RETRYING`. `COMPLETED` and `CANCELLED` are final. The rules are defined once, in [`job-state.js`](../packages/shared/src/job-state.js).
 
 | Status | Meaning |
 |---|---|

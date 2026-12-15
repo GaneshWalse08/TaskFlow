@@ -1,6 +1,6 @@
 # Benchmark report
 
-How many jobs TaskFlow processes per second, what limits it, and how well it uses more workers. Every number in the tables was measured by [`scripts/benchmark.ts`](../scripts/benchmark.ts). The raw results of every repeat are in [`benchmarks/results.json`](benchmarks/results.json).
+How many jobs TaskFlow processes per second, what limits it, and how well it uses more workers. Every number in the tables was measured by [`scripts/benchmark.js`](../scripts/benchmark.js). The raw results of every repeat are in [`benchmarks/results.json`](benchmarks/results.json).
 
 ## Findings
 
@@ -127,6 +127,7 @@ Settings that differ from a normal installation:
 ## Limitations
 
 - **Everything ran on one laptop**, including the load generator. There was no network between services. Separate servers would add delay to each database call and more total processor time.
+- **The code was TypeScript then.** The conversion to JavaScript only removed types, which do not exist at run time, so similar results are expected. The benchmarks were not repeated.
 - **The laptop was not idle.** The normal TaskFlow stack was running without jobs, as were other programs. Treat differences of less than about 10% as noise.
 - **The processor's speed varies** with temperature and power, which a laptop cannot hold constant.
 - **Runs were short**, at most 40 seconds. They do not show behaviour over days, such as growing tables.

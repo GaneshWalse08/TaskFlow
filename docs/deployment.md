@@ -19,7 +19,7 @@ You need a server with Docker Compose 2.24 or later, 2 CPUs, 4 GB of memory, and
    ```sh
    git clone https://github.com/GaneshWalse08/TaskFlow.git
    cd TaskFlow
-   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/app -w /app node:24-alpine node scripts/setup-env.mjs
+   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/app -w /app node:24-alpine node scripts/setup-env.js
    ```
 
 2. Set your domain at the end of `.env`:
@@ -90,7 +90,7 @@ Keep `.env` in a safe place as well.
 
 - `https://<domain>/health/ready` returns 503 when PostgreSQL or Redis is down. Point an uptime monitor at it.
 - `docker compose ps` shows the health of each container.
-- The **Errors** page lists unexpected errors from every service. It is for administrators: `docker compose run --rm migrate npx tsx scripts/make-admin.ts you@example.com`.
+- The **Errors** page lists unexpected errors from every service. It is for administrators: `docker compose run --rm migrate node scripts/make-admin.js you@example.com`.
 - [Observability](observability.md) explains logs and traces.
 
 ## Limitations

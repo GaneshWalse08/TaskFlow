@@ -32,7 +32,7 @@ TaskFlow is a working answer to these questions, with tests that kill real proce
 
 | Part | Choice |
 |---|---|
-| Frontend | React 19, TypeScript, Vite, TanStack Query, Tailwind CSS, shadcn/ui, Recharts |
+| Frontend | React 19, JavaScript, Vite, TanStack Query, Tailwind CSS, shadcn/ui, Recharts |
 | API | Node.js 24, Express 5, Zod, Socket.IO, OpenAPI |
 | Queue | Redis 7 with BullMQ |
 | Workers | Separate Node.js processes, with threads for CPU-heavy jobs |
@@ -71,7 +71,7 @@ If the full Docker stack is also running, its workers share the same queues and 
 
 | Command | Purpose |
 |---|---|
-| `npm run check` | Type check, lint, unit and integration tests |
+| `npm run check` | Lint, unit and integration tests |
 | `npm run test:e2e` | Browser and recovery tests on a disposable Docker stack |
 | `npm run benchmark` | Load tests on a disposable Docker stack |
 | `npm run demo:data` | Create an account with example jobs |
@@ -184,7 +184,7 @@ The [benchmark report](docs/benchmark-report.md) explains the method, the limits
 
 | Suite | Tests | Command |
 |---|---|---|
-| Unit | 120 | `npm run test:unit` |
+| Unit | 121 | `npm run test:unit` |
 | Integration and distributed system | 135 | `npm run test:integration` |
 | Browser and recovery | 15 | `npm run test:e2e` |
 

@@ -11,7 +11,7 @@ COPY packages/queue/package.json packages/queue/
 COPY packages/database/package.json packages/database/
 
 FROM manifests AS build
-COPY packages/database/prisma.config.ts packages/database/
+COPY packages/database/prisma.config.js packages/database/generate.js packages/database/
 COPY packages/database/prisma packages/database/prisma
 RUN npm ci --no-audit --no-fund \
   -w @taskflow/api -w @taskflow/worker -w @taskflow/shared -w @taskflow/validation -w @taskflow/queue -w @taskflow/database
@@ -26,7 +26,7 @@ FROM build AS migrate
 USER node
 CMD ["npm", "run", "migrate:deploy", "-w", "@taskflow/database"]
 
-# Omitting optional and peer packages leaves out the Prisma CLI and TypeScript.
+# Omitting optional and peer packages leaves out the Prisma CLI.
 FROM manifests AS api-deps
 RUN npm ci --omit=dev --omit=optional --omit=peer --ignore-scripts --no-audit --no-fund \
   -w @taskflow/api -w @taskflow/shared -w @taskflow/validation -w @taskflow/queue -w @taskflow/database

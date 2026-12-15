@@ -4,11 +4,11 @@ Last full run: 16 December 2026, on Windows 11 with Docker 29.9 and Node.js 24.1
 
 | Suite | Tests | Result | Runs against |
 |---|---|---|---|
-| Unit | 120 | All passed | Single functions, with no services |
+| Unit | 121 | All passed | Single functions, with no services |
 | Integration and distributed system | 135 | All passed | Real PostgreSQL and Redis, with the API and workers as real processes where a test needs them |
 | Browser and recovery (Playwright) | 15 | All passed | The built Docker images: two APIs and several workers |
 
-Type checks and lint also passed. Databases, queues and workers are never mocked.
+Lint also passed. Databases, queues and workers are never mocked.
 
 ## Run it yourself
 
@@ -16,7 +16,7 @@ Type checks and lint also passed. Databases, queues and workers are never mocked
 npm install
 npm run setup           # only if there is no .env yet
 npm run infra           # PostgreSQL and Redis
-npm run check           # types, lint, unit and integration: about 3 minutes
+npm run check           # lint, unit and integration: about 3 minutes
 npm run test:e2e        # about 5 minutes, including the images
 ```
 
@@ -27,18 +27,18 @@ npm run test:e2e        # about 5 minutes, including the images
 
 | Requirement | How it is tested | Where |
 |---|---|---|
-| Several workers at once | Workers share a batch, and each job runs once | [`worker.test.ts`](../tests/integration/worker.test.ts) |
-| Worker crash during a job | The process is killed, and another worker finishes the job | [`crash.test.ts`](../tests/integration/crash.test.ts), [`resilience.spec.ts`](../tests/e2e/resilience.spec.ts) |
-| Stalled job recovery | As above. A job that keeps killing its worker is given up. | `crash.test.ts`, `worker.test.ts` |
-| Retry after a temporary failure | Exponential delays, and every attempt is kept | `worker.test.ts` |
-| Duplicate delivery and idempotency | A worker is killed straight after sending an email, and only one email exists. A POST whose outcome is unknown is not repeated. | `crash.test.ts` |
-| Long jobs and lock renewal | A job runs much longer than its lock period without a second worker taking it | `worker.test.ts` |
-| Late results | The result of a replaced worker is refused | `worker.test.ts` |
-| Graceful shutdown | Jobs finish, or return to the queue without losing an attempt | `worker.test.ts` |
-| Redis disconnects and returns | One worker loses its connection mid-job; the Redis container is restarted mid-job; jobs are created while Redis is down | [`outages.test.ts`](../tests/integration/outages.test.ts), `resilience.spec.ts`, [`schedules.test.ts`](../tests/integration/schedules.test.ts) |
-| API restarts while workers run | Workers finish with no API running, and both API containers restart mid-job | `outages.test.ts`, `resilience.spec.ts` |
-| Several API processes | They accept jobs and run maintenance together without duplicates. One of two stops, and the other serves everybody. | `outages.test.ts`, `resilience.spec.ts` |
-| Scheduler restarts and races | Many schedulers see the same run, and one job is created | `schedules.test.ts` |
+| Several workers at once | Workers share a batch, and each job runs once | [`worker.test.js`](../tests/integration/worker.test.js) |
+| Worker crash during a job | The process is killed, and another worker finishes the job | [`crash.test.js`](../tests/integration/crash.test.js), [`resilience.spec.js`](../tests/e2e/resilience.spec.js) |
+| Stalled job recovery | As above. A job that keeps killing its worker is given up. | `crash.test.js`, `worker.test.js` |
+| Retry after a temporary failure | Exponential delays, and every attempt is kept | `worker.test.js` |
+| Duplicate delivery and idempotency | A worker is killed straight after sending an email, and only one email exists. A POST whose outcome is unknown is not repeated. | `crash.test.js` |
+| Long jobs and lock renewal | A job runs much longer than its lock period without a second worker taking it | `worker.test.js` |
+| Late results | The result of a replaced worker is refused | `worker.test.js` |
+| Graceful shutdown | Jobs finish, or return to the queue without losing an attempt | `worker.test.js` |
+| Redis disconnects and returns | One worker loses its connection mid-job; the Redis container is restarted mid-job; jobs are created while Redis is down | [`outages.test.js`](../tests/integration/outages.test.js), `resilience.spec.js`, [`schedules.test.js`](../tests/integration/schedules.test.js) |
+| API restarts while workers run | Workers finish with no API running, and both API containers restart mid-job | `outages.test.js`, `resilience.spec.js` |
+| Several API processes | They accept jobs and run maintenance together without duplicates. One of two stops, and the other serves everybody. | `outages.test.js`, `resilience.spec.js` |
+| Scheduler restarts and races | Many schedulers see the same run, and one job is created | `schedules.test.js` |
 
 ## Browser tests
 
@@ -65,7 +65,7 @@ The [production setup](deployment.md) was run on the same computer as a separate
 - Jobs of every type except HTTP requests ran. The integration tests cover that type.
 - After a backup, a deliberate change and a restore, the original data was back.
 
-The files that Git would include were also copied to an empty folder. Installation, type checks, unit tests and the build passed there.
+The files that Git would include were also copied to an empty folder. Installation, unit tests and the build passed there.
 
 ## Defects found by these tests and fixed
 

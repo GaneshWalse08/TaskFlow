@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./node": "./src/node.ts"
+    ".": "./src/index.js",
+    "./node": "./src/node.js"
   },
   "dependencies": {
     "pino": "10.4.0",

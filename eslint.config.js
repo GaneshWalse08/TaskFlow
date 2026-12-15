@@ -1,15 +1,14 @@
 import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
-import tseslint from 'typescript-eslint';
+import globals from 'globals';
 
-export default tseslint.config(
-  { ignores: ['**/dist', '**/node_modules', '**/generated', '**/*.mjs', 'coverage'] },
+export default [
+  { ignores: ['**/dist', '**/node_modules', '**/generated', 'coverage', 'playwright-report', 'test-results'] },
   js.configs.recommended,
-  ...tseslint.configs.recommended,
+  { files: ['**/*.js'], languageOptions: { globals: globals.node } },
   {
-    files: ['**/*.ts', '**/*.tsx'],
-    // TypeScript already reports undefined names, and knows about globals.
-    rules: { 'no-undef': 'off' },
+    files: ['apps/web/src/**/*.{js,jsx}'],
+    ...reactHooks.configs.flat.recommended,
+    languageOptions: { globals: globals.browser, parserOptions: { ecmaFeatures: { jsx: true } } },
   },
-  { files: ['apps/web/**/*.{ts,tsx}'], ...reactHooks.configs.flat.recommended },
-);
+];

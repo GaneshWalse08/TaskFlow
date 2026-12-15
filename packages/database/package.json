@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.js"
   },
   "scripts": {
-    "postinstall": "prisma generate",
-    "generate": "prisma generate",
+    "postinstall": "node generate.js",
+    "generate": "node generate.js",
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy"
   },
@@ -17,6 +17,7 @@
     "@prisma/client": "7.10.1"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "prisma": "7.10.1"
   }
 }

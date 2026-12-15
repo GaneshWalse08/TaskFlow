@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch --watch-preserve-output --import tsx src/worker.ts",
-    "build": "node ../../scripts/bundle.mjs src/worker.ts src/engine/thread.ts",
+    "dev": "node --watch --watch-preserve-output src/worker.js",
+    "build": "node ../../scripts/bundle.js src/worker.js src/engine/thread.js",
     "start": "node dist/worker.js"
   },
   "dependencies": {
@@ -21,8 +21,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/pdfkit": "0.17.7",
-    "esbuild": "0.28.2",
-    "tsx": "4.23.16"
+    "esbuild": "0.28.2"
   }
 }

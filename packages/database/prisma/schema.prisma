@@ -3,6 +3,8 @@
 generator client {
   provider = "prisma-client"
   output   = "../src/generated"
+  // Imports inside the client name .js files; see generate.js.
+  importFileExtension = "js"
 }
 
 datasource db {

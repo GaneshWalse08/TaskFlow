@@ -56,15 +56,15 @@ A worker is a separate process that shares only PostgreSQL and Redis with the AP
 
 | Part | Job |
 |---|---|
-| `runtime.ts` | Starts one BullMQ consumer per queue, and handles shutdown |
-| `engine/processor.ts` | Takes one message from claim to recorded result |
-| `engine/execution-store.ts` | All database writes about attempts; decides who owns a job |
-| `engine/thread-runner.ts` | Runs CPU-heavy work off the main thread |
-| `engine/side-effects.ts` | Remembers actions on other systems, for idempotency |
+| `runtime.js` | Starts one BullMQ consumer per queue, and handles shutdown |
+| `engine/processor.js` | Takes one message from claim to recorded result |
+| `engine/execution-store.js` | All database writes about attempts; decides who owns a job |
+| `engine/thread-runner.js` | Runs CPU-heavy work off the main thread |
+| `engine/side-effects.js` | Remembers actions on other systems, for idempotency |
 | `handlers/` | One handler per job type |
-| `monitoring/heartbeat.ts` | Registers the worker and reports that it is alive |
+| `monitoring/heartbeat.js` | Registers the worker and reports that it is alive |
 
-To add a job type, add its name and payload schema to the registry in `packages/validation` and a handler in `apps/worker/src/handlers`. The compiler reports an error until both exist.
+To add a job type, add its name and payload schema to the registry in `packages/validation` and a handler in `apps/worker/src/handlers`. A unit test fails until both exist.
 
 [Failure recovery](failure-recovery.md) covers crashes, retries, locks and idempotency.
 
@@ -137,7 +137,8 @@ React with TanStack Query for server data, React Router, Tailwind and shadcn/ui 
 | One trace ID instead of OpenTelemetry | Answers "what happened to this job" without a collector and a trace store | No timing spans inside an attempt |
 | Docker Compose on one server, not Kubernetes | The load measured in the [benchmarks](benchmark-report.md) fits one server, and the setup stays understandable | No automatic failover or scaling |
 | Caddy for HTTPS in production | Obtains and renews certificates without extra tools | One more proxy in the path |
-| Prisma 7.10 and TypeScript 6.0 | Prisma 8 is a release candidate; typescript-eslint does not support TypeScript 7 | Upgrades needed later |
+| Plain JavaScript (ES modules), without TypeScript | No compile step: the source runs directly in Node.js | Wrong types show up in tests or at run time, so Zod checks all input and the tests cover every service |
+| Prisma 7.10 | Prisma 8 is a release candidate | Upgrade needed later. Prisma generates TypeScript, so `generate.js` converts it. |
 
 ## Security
 

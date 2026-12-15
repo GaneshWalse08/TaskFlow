@@ -82,4 +82,4 @@ This starts a job, kills the worker container running it, and shows another work
 [ 46.4s] Job finished with status COMPLETED
 ```
 
-Automated tests kill real worker processes too, including straight after an email is sent and in the middle of a POST: see [`crash.test.ts`](../tests/integration/crash.test.ts).
+Automated tests kill real worker processes too, including straight after an email is sent and in the middle of a POST: see [`crash.test.js`](../tests/integration/crash.test.js).

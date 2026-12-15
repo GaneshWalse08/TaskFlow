@@ -1,0 +1,239 @@
+import { isDeepStrictEqual } from 'node:util';
+import { FINISHED_STATUSES, statusesThatCanBecome } from '@taskflow/shared';
+import { audit } from '../../utils/audit.js';
+import { AppError, conflict, notFound } from '../../utils/errors.js';
+import { contains } from '../../utils/search.js';
+import { checkPayload } from './payload.js';
+
+/**
+ * Every query here filters by userId. A job owned by someone else looks exactly
+ * like a job that does not exist.
+ */
+export function createJobsService({ config, prisma, queues, dispatcher, events, logger }) {
+  const assertSystemHasRoom = pendingJobsGuard(prisma, config.MAX_PENDING_JOBS_TOTAL);
+
+  /**
+   * Tries to enqueue now. If Redis is down the job stays CREATED and the
+   * dispatcher enqueues it later, so the request still succeeds.
+   */
+  async function enqueue(job) {
+    try {
+      await dispatcher.dispatch([job]);
+    } catch (err) {
+      logger.warn({ err, jobId: job.id, traceId: job.traceId }, 'Job saved but not queued yet');
+    }
+    return prisma.job.findUniqueOrThrow({ where: { id: job.id } });
+  }
+
+  async function assertUserHasRoom(tx, userId) {
+    const pending = await tx.job.count({ where: { userId, status: { notIn: [...FINISHED_STATUSES] } } });
+    if (pending >= config.MAX_PENDING_JOBS_PER_USER) {
+      const message = `You already have ${pending} unfinished jobs. Cancel some or wait for them to finish.`;
+      throw new AppError(429, 'PENDING_JOB_LIMIT', message);
+    }
+  }
+
+  /** The database decides whether a message is valid, so failing to remove one is harmless. */
+  async function dropMessage(job) {
+    await queues.remove(job).catch((err) => logger.debug({ err, jobId: job.id }, 'Queue message not removed'));
+  }
+
+  async function get(userId, id) {
+    const job = await prisma.job.findFirst({ where: { id, userId } });
+    if (!job) throw notFound('Job');
+    return job;
+  }
+
+  /**
+   * Applies a change only if the job is still in an expected state. The status
+   * check is part of the UPDATE, so concurrent requests cannot both succeed.
+   */
+  async function changeIf(userId, id, condition, data, action, refusal) {
+    const changed = await prisma.$transaction(async (tx) => {
+      const [job] = await tx.job.updateManyAndReturn({ where: { ...condition, id, userId }, data });
+      if (job) await audit(tx, { userId, action, resourceType: 'job', resourceId: id });
+      return job;
+    });
+    if (changed) {
+      events.job(changed);
+      return changed;
+    }
+    throw refusal(await get(userId, id));
+  }
+
+  return {
+    get,
+
+    async create(user, input, traceId) {
+      const payload = await checkPayload(prisma, user.id, input.type, input.payload);
+      const data = {
+        userId: user.id,
+        name: input.name,
+        description: input.description,
+        type: input.type,
+        payload,
+        priority: input.priority,
+        scheduledAt: input.scheduledAt,
+        maxAttempts: input.maxAttempts ?? user.defaultMaxAttempts,
+        backoffType: input.backoffType ?? user.defaultBackoffType,
+        backoffDelayMs: input.backoffDelayMs ?? user.defaultBackoffDelayMs,
+        timeoutSeconds: input.timeoutSeconds ?? user.defaultTimeoutSeconds,
+        idempotencyKey: input.idempotencyKey,
+        traceId,
+      };
+
+      await assertSystemHasRoom();
+      const { job, replayed } = await prisma.$transaction(async (tx) => {
+        // One creation at a time per user, so parallel requests cannot pass the
+        // limit together or use the same idempotency key twice.
+        await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id}::uuid FOR NO KEY UPDATE`;
+
+        if (input.idempotencyKey) {
+          const existing = await tx.job.findUnique({
+            where: { userId_idempotencyKey: { userId: user.id, idempotencyKey: input.idempotencyKey } },
+          });
+          if (existing) {
+            const sameRequest =
+              existing.type === input.type &&
+              existing.name === input.name &&
+              existing.priority === input.priority &&
+              existing.scheduledAt?.getTime() === input.scheduledAt?.getTime() &&
+              isDeepStrictEqual(existing.payload, payload);
+            if (!sameRequest) {
+              throw conflict('IDEMPOTENCY_KEY_REUSED', 'This idempotency key was already used for a different job');
+            }
+            return { job: existing, replayed: true };
+          }
+        }
+
+        await assertUserHasRoom(tx, user.id);
+
+        const created = await tx.job.create({ data });
+        await audit(tx, {
+          userId: user.id,
+          action: 'job.created',
+          resourceType: 'job',
+          resourceId: created.id,
+          metadata: { type: created.type, priority: created.priority },
+        });
+        return { job: created, replayed: false };
+      });
+      if (replayed) return { job, replayed };
+      events.job(job);
+      return { job: await enqueue(job), replayed };
+    },
+
+    async list(userId, query) {
+      const where = {
+        userId,
+        status: { in: query.status },
+        type: query.type,
+        priority: query.priority,
+        scheduleId: query.scheduleId,
+        archivedAt: query.archived ? { not: null } : null,
+        name: query.search ? contains(query.search) : undefined,
+        createdAt: { gte: query.createdFrom, lte: query.createdTo },
+      };
+      const [jobs, total] = await prisma.$transaction([
+        prisma.job.findMany({
+          where,
+          // Payloads can be large; only the detail endpoint returns them.
+          omit: { payload: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.pageSize,
+          take: query.pageSize,
+        }),
+        prisma.job.count({ where }),
+      ]);
+      const attempts = await prisma.jobExecution.groupBy({
+        by: ['jobId', 'runNumber'],
+        where: { jobId: { in: jobs.map((job) => job.id) } },
+        _count: true,
+      });
+      const attemptsInRun = (job) =>
+        attempts.find(({ jobId, runNumber }) => jobId === job.id && runNumber === job.runNumber)?._count ?? 0;
+      return { jobs: jobs.map((job) => ({ ...job, attempts: attemptsInRun(job) })), total };
+    },
+
+    /** Allowed until the job is ready to run. The edited job is queued again under a new version. */
+    async update(userId, id, input, traceId) {
+      const { payload, ...fields } = input;
+      const before = await get(userId, id);
+      const data = {
+        ...fields,
+        ...(payload === undefined ? {} : { payload: await checkPayload(prisma, userId, before.type, payload) }),
+        status: 'CREATED',
+        dispatchVersion: { increment: 1 },
+        traceId,
+      };
+      const updated = await changeIf(userId, id, { status: { in: ['CREATED', 'SCHEDULED'] } }, data, 'job.updated', (job) =>
+        conflict('JOB_NOT_EDITABLE', `A job with status ${job.status} cannot be edited`),
+      );
+      await dropMessage(before);
+      return enqueue(updated);
+    },
+
+    async cancel(userId, id) {
+      const job = await changeIf(
+        userId,
+        id,
+        { status: { in: statusesThatCanBecome('CANCELLED') } },
+        { status: 'CANCELLED' },
+        'job.cancelled',
+        (current) => conflict('JOB_NOT_CANCELLABLE', `A job with status ${current.status} cannot be cancelled`),
+      );
+      await dropMessage(job);
+      return job;
+    },
+
+    /** Starts a new run with a full set of attempts. Earlier runs stay in the history. */
+    async retry(userId, id, traceId) {
+      await assertSystemHasRoom();
+      await assertUserHasRoom(prisma, userId);
+      const job = await changeIf(
+        userId,
+        id,
+        { status: { in: ['FAILED', 'TIMED_OUT'] }, archivedAt: null },
+        { status: 'CREATED', queuedAt: null, scheduledAt: null, runNumber: { increment: 1 }, dispatchVersion: { increment: 1 }, traceId },
+        'job.retried',
+        (current) =>
+          current.archivedAt
+            ? conflict('JOB_ARCHIVED', 'An archived job cannot be retried')
+            : conflict('JOB_NOT_RETRYABLE', `A job with status ${current.status} cannot be retried`),
+      );
+      return enqueue(job);
+    },
+
+    /** Hides a finished job but keeps the record, so history and analytics stay complete. */
+    async archive(userId, id) {
+      await changeIf(
+        userId,
+        id,
+        { status: { in: [...FINISHED_STATUSES] }, archivedAt: null },
+        { archivedAt: new Date() },
+        'job.archived',
+        (job) =>
+          job.archivedAt
+            ? conflict('JOB_ALREADY_ARCHIVED', 'This job is already archived')
+            : conflict('JOB_NOT_FINISHED', 'Cancel the job or wait for it to finish before deleting it'),
+      );
+    },
+  };
+}
+
+const PENDING_COUNT_TTL_MS = 2000;
+
+/**
+ * Refuses new jobs when the whole system has too many unfinished ones. The count
+ * is cached briefly, so under heavy load the limit can be overshot slightly.
+ */
+function pendingJobsGuard(prisma, limit) {
+  let cached = { count: 0, expiresAt: 0 };
+  return async () => {
+    if (Date.now() >= cached.expiresAt) {
+      const count = await prisma.job.count({ where: { status: { notIn: [...FINISHED_STATUSES] } } });
+      cached = { count, expiresAt: Date.now() + PENDING_COUNT_TTL_MS };
+    }
+    if (cached.count >= limit) throw new AppError(503, 'SYSTEM_BUSY', 'Too many jobs are waiting. Try again later.');
+  };
+}
