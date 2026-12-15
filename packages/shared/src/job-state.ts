@@ -6,8 +6,10 @@ import { JOB_STATUSES, type JobStatus } from './constants.ts';
  * same job (for example a cancel and a worker claim) cannot both succeed.
  */
 export const JOB_TRANSITIONS: Readonly<Record<JobStatus, readonly JobStatus[]>> = {
-  CREATED: ['QUEUED', 'SCHEDULED', 'CANCELLED'],
-  SCHEDULED: ['QUEUED', 'RUNNING', 'CANCELLED'],
+  // RUNNING: a worker can claim a job before the API has recorded it as queued.
+  CREATED: ['QUEUED', 'SCHEDULED', 'RUNNING', 'CANCELLED'],
+  // CREATED: editing a scheduled job sends it through the queue again.
+  SCHEDULED: ['CREATED', 'QUEUED', 'RUNNING', 'CANCELLED'],
   QUEUED: ['RUNNING', 'CANCELLED'],
   RUNNING: ['COMPLETED', 'RETRYING', 'FAILED', 'TIMED_OUT'],
   RETRYING: ['RUNNING', 'CANCELLED', 'FAILED'],

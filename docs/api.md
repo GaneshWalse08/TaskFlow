@@ -20,11 +20,13 @@ Interactive documentation is at `/api/docs/`, and the OpenAPI document at `/api/
 | `GET /api/auth/me`, `PATCH /api/auth/me` | Profile, timezone and job defaults |
 | `POST /api/auth/change-password` | Also ends other sessions |
 | `GET /api/job-types` | Job types with payload schemas |
-| `POST /api/jobs` | Create a job |
+| `POST /api/jobs` | Create and queue a job |
 | `GET /api/jobs` | List; filter by `status`, `type`, `priority`, `search`, `createdFrom`, `createdTo`, `archived`; page with `page`, `pageSize` |
 | `GET /api/jobs/:id`, `PATCH /api/jobs/:id` | View or edit |
 | `POST /api/jobs/:id/cancel` | Cancel |
 | `DELETE /api/jobs/:id` | Archive a finished job |
+| `GET /api/queues`, `GET /api/queues/:name/stats` | Live queue counts |
+| `GET /api/queues/:name/jobs` | Queue entries by `state`; administrators only |
 | `POST /api/files?name=<file name>` | Upload PNG, JPEG, WebP or CSV as the raw body |
 | `GET /api/artifacts/:id`, `DELETE /api/artifacts/:id` | Download or delete a file |
 
@@ -43,3 +45,14 @@ curl -b cookies.txt -H 'Content-Type: application/json' \
 ## Repeating a request safely
 
 Send an `idempotencyKey` when creating a job. Repeating the same request returns the original job with status 200 and `meta.replayed: true`. Using the key for a different job returns 409.
+
+## When limits or outages apply
+
+| Status and code | Meaning |
+|---|---|
+| 429 `RATE_LIMITED` | Too many requests; see `Retry-After` |
+| 429 `PENDING_JOB_LIMIT` | You have too many unfinished jobs |
+| 503 `SYSTEM_BUSY` | Too many unfinished jobs across all users |
+| 503 `QUEUE_UNAVAILABLE` | Queue statistics need Redis, which is down |
+
+Creating a job still works while Redis is down. It returns 201 with status `CREATED`, and the job is queued automatically once Redis is back.

@@ -1,3 +1,4 @@
+import { QUEUE_NAMES } from '@taskflow/queue';
 import {
   changePasswordSchema, createJobSchema, listJobsSchema, loginSchema, registerSchema, updateJobSchema, updateProfileSchema,
 } from '@taskflow/validation';
@@ -6,6 +7,7 @@ import swaggerUi from 'swagger-ui-express';
 import { z } from 'zod';
 import { SESSION_COOKIE } from '../auth/session.ts';
 import { UPLOAD_TYPES } from '../files/files.service.ts';
+import { inspectQueueSchema } from '../queues/queues.routes.ts';
 
 // Request schemas come from the validators themselves, so the docs cannot drift from them.
 const toSchema = (schema: z.ZodType): Record<string, unknown> => {
@@ -28,12 +30,13 @@ interface Operation {
 const ERRORS: Record<number, string> = {
   400: 'Invalid input',
   401: 'Not signed in',
+  403: 'Administrators only',
   404: 'Not found, or owned by another user',
   409: 'Conflicts with the current state',
   413: 'Too large, or storage limit reached',
   415: 'Unsupported file type',
   429: 'Too many requests',
-  503: 'A dependency is down',
+  503: 'A dependency is down, or the system is full',
 };
 
 const operations: Record<string, Operation> = {
@@ -46,15 +49,18 @@ const operations: Record<string, Operation> = {
   'patch /api/auth/me': { tag: 'Auth', summary: 'Update profile and job defaults', body: updateProfileSchema, ok: 200, errors: [400] },
   'post /api/auth/change-password': { tag: 'Auth', summary: 'Change password and end other sessions', body: changePasswordSchema, ok: 200, errors: [400] },
   'get /api/job-types': { tag: 'Jobs', summary: 'Job types and their payload schemas', ok: 200 },
-  'post /api/jobs': { tag: 'Jobs', summary: 'Create a job (200 when an idempotency key is replayed)', body: createJobSchema, ok: 201, errors: [400, 409] },
+  'post /api/jobs': { tag: 'Jobs', summary: 'Create a job (200 when an idempotency key is replayed)', body: createJobSchema, ok: 201, errors: [400, 409, 503] },
   'get /api/jobs': { tag: 'Jobs', summary: 'List, search and filter jobs', query: listJobsSchema, ok: 200, errors: [400] },
   'get /api/jobs/{id}': { tag: 'Jobs', summary: 'Job details', ok: 200, errors: [404] },
-  'patch /api/jobs/{id}': { tag: 'Jobs', summary: 'Edit a job that is not queued yet', body: updateJobSchema, ok: 200, errors: [400, 404, 409] },
+  'patch /api/jobs/{id}': { tag: 'Jobs', summary: 'Edit a job that is not ready to run yet', body: updateJobSchema, ok: 200, errors: [400, 404, 409] },
   'delete /api/jobs/{id}': { tag: 'Jobs', summary: 'Archive a finished job', ok: 204, errors: [404, 409] },
   'post /api/jobs/{id}/cancel': { tag: 'Jobs', summary: 'Cancel a job that is not running', ok: 200, errors: [404, 409] },
   'post /api/files': { tag: 'Files', summary: 'Upload an image or CSV as the raw request body', upload: true, ok: 201, errors: [400, 413, 415] },
   'get /api/artifacts/{id}': { tag: 'Files', summary: 'Download a file', ok: 200, errors: [404] },
   'delete /api/artifacts/{id}': { tag: 'Files', summary: 'Delete a file', ok: 204, errors: [404, 409] },
+  'get /api/queues': { tag: 'Queues', summary: 'Live counts for every queue', ok: 200, errors: [503] },
+  'get /api/queues/{name}/stats': { tag: 'Queues', summary: 'Live counts for one queue', ok: 200, errors: [404, 503] },
+  'get /api/queues/{name}/jobs': { tag: 'Queues', summary: 'Entries in one queue state (administrators)', query: inspectQueueSchema, ok: 200, errors: [400, 403, 404, 503] },
 };
 
 function queryParameters(schema: z.ZodType) {
@@ -71,6 +77,7 @@ function buildPaths() {
     const errors = [...(op.errors ?? []), ...(op.public ? [] : [401]), ...(isApi ? [429] : [])];
     const parameters = [
       ...(path.includes('{id}') ? [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }] : []),
+      ...(path.includes('{name}') ? [{ name: 'name', in: 'path', required: true, schema: { type: 'string', enum: QUEUE_NAMES } }] : []),
       ...(op.query ? queryParameters(op.query) : []),
       ...(op.upload ? [{ name: 'name', in: 'query', required: true, schema: { type: 'string' }, description: 'File name' }] : []),
     ];

@@ -18,4 +18,10 @@ export default async function setup(): Promise<void> {
     stdio: 'pipe',
     timeout: 60_000,
   });
+
+  // Start every run empty, so results do not depend on earlier runs.
+  const testClient = new pg.Client({ connectionString: databaseUrl });
+  await testClient.connect();
+  await testClient.query('TRUNCATE "User", "AuditLog" CASCADE');
+  await testClient.end();
 }

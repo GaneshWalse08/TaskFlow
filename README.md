@@ -9,13 +9,13 @@ A distributed job scheduling and processing platform. Users submit background jo
 | 1. Foundation and infrastructure | Implemented and tested |
 | 2. Authentication and database | Implemented and tested |
 | 3. Core job management | Implemented and tested |
-| 4. Redis and BullMQ queues | Not started |
+| 4. Redis and BullMQ queues | Implemented and tested |
 | 5. Distributed workers | Not started |
 | 6. Failure recovery | Not started |
 | 7. Scheduling | Not started |
 | 8-12. Dashboard, real-time, analytics, benchmarks, deployment | Not started |
 
-**Jobs are validated and stored but not executed yet.** They stay in `CREATED` until the queue (Phase 4) and workers (Phase 5) exist. The web app is currently a service status page.
+**Jobs are queued but not executed yet.** They wait in Redis until the workers (Phase 5) exist. The web app is currently a service status page.
 
 ## Quick start
 
@@ -59,8 +59,9 @@ Integration tests create and use a separate `taskflow_test` database and Redis i
 | `apps/web` | React app |
 | `packages/shared` | Job states, constants, logging, environment loading |
 | `packages/validation` | Zod schemas and the job type registry |
+| `packages/queue` | Queue configuration, producer and dispatcher |
 | `packages/database` | Prisma schema, migrations and client |
-| `tests/integration` | API tests |
+| `tests/integration` | API and queue tests |
 | `docker` | Dockerfiles and nginx configuration |
 
 ## Documentation

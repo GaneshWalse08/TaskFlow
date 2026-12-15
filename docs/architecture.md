@@ -4,23 +4,51 @@
 
 ```
 Browser -> nginx (or Vite in development) -> API -> PostgreSQL
-                                                 -> Redis (rate limits, health)
+                                                 -> Redis (BullMQ queues, rate limits)
 ```
 
 - **nginx** serves the web app and proxies `/api` and `/health`, so the browser sees one origin. It is the only container with a public port for the application.
 - **The API** validates requests, enforces ownership and stores jobs. It never executes them.
-- **PostgreSQL** is the source of truth.
+- **PostgreSQL** is the source of truth. Redis delivers work and can be rebuilt from it.
+
+## Queues
+
+| Queue | Priorities, in order |
+|---|---|
+| `jobs-priority` | Critical, then High |
+| `jobs-standard` | Normal, then Low |
+
+- **Order is strict within a queue and undefined between them.** Workers will reserve separate slots for each queue, so a flood of normal jobs cannot block critical ones. The cost is that Low jobs can wait indefinitely behind a constant stream of Normal ones.
+- **Delayed and failed jobs are BullMQ states, not separate queues.** Moving jobs between queues would add ways to lose them.
+- **Messages carry only the job ID and its `dispatchVersion`.** Workers load the rest from PostgreSQL.
+
+### Getting a job into the queue
+
+PostgreSQL and Redis cannot share a transaction, so the API commits the job first and enqueues it second. The dispatcher, which runs in every API process, repairs anything interrupted in between:
+
+| Task | When | What it fixes |
+|---|---|---|
+| Relay | Every 5 seconds and when Redis reconnects | Jobs still `CREATED` because Redis was down or the API stopped |
+| Reconcile | Every 5 minutes and when Redis reconnects | Jobs recorded as queued that Redis no longer has |
+
+Both are safe to run at the same time in several processes. A job's message ID is fixed, so adding it twice has no effect, and status changes are conditional.
+
+### Edits and cancellation
+
+Editing a scheduled job raises `dispatchVersion` and queues a new message. Cancelling changes the database first and then removes the message. In both cases a leftover message is harmless: a worker must match the current version and a claimable status, so it ignores the old one.
+
+### Limits
+
+Each user can have 1,000 unfinished jobs (429 beyond that) and the whole system 50,000 (503). Both are configurable. The system-wide count is cached for 2 seconds, so it can be overshot slightly.
 
 ## Planned
 
 ```
-API -> Redis / BullMQ <-> Workers (1..n) -> PostgreSQL
-            ^ pub/sub events from workers to the API, then Socket.IO to browsers
+Redis / BullMQ <-> Workers (1..n) -> PostgreSQL
+      ^ pub/sub events from workers to the API, then Socket.IO to browsers
 ```
 
-- Queue messages will carry only a job ID. Workers will load the payload from PostgreSQL.
-- Jobs are committed to PostgreSQL before they are enqueued. A maintenance loop will enqueue any job left in `CREATED`, so a Redis outage delays work instead of losing it.
-- Queues: `jobs-priority` (Critical, High), `jobs-standard` (Normal, Low) and `schedule-ticks`. Priority is strict within a queue but not across queues; separate worker slots keep normal work from blocking critical work.
+- Recurring schedules will add a `schedule-ticks` queue.
 
 ## Decisions
 
@@ -48,4 +76,4 @@ API -> Redis / BullMQ <-> Workers (1..n) -> PostgreSQL
 - Logout clears the browser's cookie but does not revoke the token. A copied token works until it expires (8 hours by default) or the password changes.
 - The login limit is per IP address only, so it does not stop guessing spread across many addresses.
 - There is no password reset or email verification.
-- There is no limit on pending jobs per user yet. It arrives with the queue in Phase 4.
+- A job that Redis loses without disconnecting can wait up to 5 minutes to be restored.

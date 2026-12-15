@@ -77,24 +77,28 @@ model User {
 }
 
 model Job {
-  id             String      @id @default(uuid(7)) @db.Uuid
-  userId         String      @db.Uuid
-  name           String
-  description    String?
-  type           JobType
-  payload        Json
-  priority       JobPriority @default(NORMAL)
-  status         JobStatus   @default(CREATED)
+  id              String      @id @default(uuid(7)) @db.Uuid
+  userId          String      @db.Uuid
+  name            String
+  description     String?
+  type            JobType
+  payload         Json
+  priority        JobPriority @default(NORMAL)
+  status          JobStatus   @default(CREATED)
   /// Null means run as soon as possible.
-  scheduledAt    DateTime?   @db.Timestamptz(3)
-  maxAttempts    Int
-  backoffType    BackoffType
-  backoffDelayMs Int
-  timeoutSeconds Int
-  idempotencyKey String?
-  archivedAt     DateTime?   @db.Timestamptz(3)
-  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+  scheduledAt     DateTime?   @db.Timestamptz(3)
+  maxAttempts     Int
+  backoffType     BackoffType
+  backoffDelayMs  Int
+  timeoutSeconds  Int
+  idempotencyKey  String?
+  /// Raised when the job must be queued again, so messages for older versions are ignored.
+  dispatchVersion Int         @default(1)
+  /// When the job became ready to run. Null until then.
+  queuedAt        DateTime?   @db.Timestamptz(3)
+  archivedAt      DateTime?   @db.Timestamptz(3)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

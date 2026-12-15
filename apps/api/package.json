@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@taskflow/database": "0.1.0",
+    "@taskflow/queue": "0.1.0",
     "@taskflow/shared": "0.1.0",
     "@taskflow/validation": "0.1.0",
     "bcrypt": "6.0.0",

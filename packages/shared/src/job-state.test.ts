@@ -24,6 +24,10 @@ describe('job state machine', () => {
     );
   });
 
+  it('lets a worker claim a job before it is recorded as queued', () => {
+    expect(canTransition('CREATED', 'RUNNING')).toBe(true);
+  });
+
   it('never skips execution to reach COMPLETED', () => {
     expect(statusesThatCanBecome('COMPLETED')).toEqual(['RUNNING']);
   });

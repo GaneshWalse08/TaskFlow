@@ -24,6 +24,8 @@ const envSchema = z.object({
   BCRYPT_ROUNDS: int(4, 15).default(12),
   RATE_LIMIT_API_PER_MINUTE: int(1, 1_000_000).default(300),
   RATE_LIMIT_AUTH_PER_15_MIN: int(1, 1_000_000).default(20),
+  MAX_PENDING_JOBS_PER_USER: int(1, 10_000_000).default(1000),
+  MAX_PENDING_JOBS_TOTAL: int(1, 10_000_000).default(50_000),
   MAX_FILE_BYTES: int(1, 50_000_000).default(5_242_880),
   MAX_STORAGE_BYTES_PER_USER: int(1, 2_000_000_000).default(52_428_800),
 });

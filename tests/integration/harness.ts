@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createPrismaClient } from '@taskflow/database';
+import { Dispatcher, JobQueues } from '@taskflow/queue';
 import { createLogger } from '@taskflow/shared/node';
 import request from 'supertest';
 import { createApp } from '../../apps/api/src/app.ts';
@@ -10,7 +11,7 @@ import { testUrls } from './test-env.ts';
 export const PASSWORD = 'correct-horse-battery';
 
 /** Starts an isolated API against real PostgreSQL and Redis. */
-export async function startApi(overrides: Partial<ApiConfig> = {}) {
+export async function startApi(overrides: Partial<ApiConfig> = {}, { queuePrefix = `test:${randomUUID()}` } = {}) {
   const { databaseUrl, redisUrl } = testUrls();
   const config: ApiConfig = {
     ...loadConfig({
@@ -31,12 +32,19 @@ export async function startApi(overrides: Partial<ApiConfig> = {}) {
   const prisma = createPrismaClient(config.DATABASE_URL);
   const redis = createRedis(config.REDIS_URL, logger);
   if (!overrides.REDIS_URL) await redis.ping().catch(() => new Promise((resolve) => redis.once('ready', resolve)));
-  const app = createApp({ config, prisma, redis, logger });
+  const queues = new JobQueues(redis, { prefix: queuePrefix });
+  // Not started: tests call relay() and reconcile() themselves, to control timing.
+  const dispatcher = new Dispatcher({ prisma, queues, logger }, { relayAfterMs: 0 });
+  const app = createApp({ config, prisma, redis, queues, dispatcher, logger });
 
   return {
     app,
     config,
     prisma,
+    redis,
+    queues,
+    dispatcher,
+    queuePrefix,
     logs,
     anonymous: () => request.agent(app),
     /** Registers a new user and returns a client holding their session cookie. */
@@ -47,6 +55,10 @@ export async function startApi(overrides: Partial<ApiConfig> = {}) {
       return { client, email, id: res.body.data.id as string };
     },
     async stop() {
+      if (redis.status === 'ready') {
+        const keys = await redis.keys(`${queuePrefix}:*`);
+        if (keys.length > 0) await redis.del(keys);
+      }
       await prisma.$disconnect();
       redis.disconnect();
     },

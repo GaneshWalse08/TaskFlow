@@ -32,7 +32,7 @@ describe('creating jobs', () => {
     const { id } = await createJob(alice);
     const stored = await api.prisma.job.findUniqueOrThrow({ where: { id } });
     expect(stored).toMatchObject({
-      userId: alice.id, status: 'CREATED', priority: 'NORMAL', maxAttempts: 3, backoffType: 'EXPONENTIAL', timeoutSeconds: 60,
+      userId: alice.id, status: 'QUEUED', priority: 'NORMAL', maxAttempts: 3, backoffType: 'EXPONENTIAL', timeoutSeconds: 60,
       payload: { delimiter: ',', summarize: ['total'] },
     });
     expect(await api.prisma.auditLog.count({ where: { resourceId: id, action: 'job.created', userId: alice.id } })).toBe(1);
@@ -93,7 +93,7 @@ describe('ownership', () => {
     }
     const list = await bob.client.get('/api/jobs?pageSize=100').expect(200);
     expect(list.body.data.map((j: { id: string }) => j.id)).not.toContain(id);
-    expect(await api.prisma.job.findUniqueOrThrow({ where: { id } })).toMatchObject({ name: 'Monthly sales', status: 'CREATED' });
+    expect(await api.prisma.job.findUniqueOrThrow({ where: { id } })).toMatchObject({ name: 'Monthly sales', status: 'QUEUED' });
   });
 });
 
@@ -123,10 +123,10 @@ describe('listing', () => {
 });
 
 describe('changing jobs', () => {
-  it('edits a job only before it is queued', async () => {
-    const { id } = await createJob(alice);
+  it('edits a job only before it is ready to run', async () => {
+    const { id } = await createJob(alice, { scheduledAt: new Date(Date.now() + 3_600_000).toISOString() });
     const res = await alice.client.patch(`/api/jobs/${id}`).send({ name: 'Renamed', priority: 'HIGH' }).expect(200);
-    expect(res.body.data).toMatchObject({ name: 'Renamed', priority: 'HIGH' });
+    expect(res.body.data).toMatchObject({ name: 'Renamed', priority: 'HIGH', status: 'SCHEDULED' });
     await alice.client.patch(`/api/jobs/${id}`).send({ payload: { csv: 5 } }).expect(400);
     await alice.client.patch(`/api/jobs/${id}`).send({ status: 'COMPLETED' }).expect(400);
     await setStatus(id, 'QUEUED');

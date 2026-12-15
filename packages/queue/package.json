@@ -1,0 +1,15 @@
+{
+  "name": "@taskflow/queue",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@taskflow/database": "0.1.0",
+    "@taskflow/shared": "0.1.0",
+    "bullmq": "6.7.14",
+    "ioredis": "6.2.0"
+  }
+}

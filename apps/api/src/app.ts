@@ -14,6 +14,7 @@ import { docsRoutes } from './modules/docs/docs.routes.ts';
 import { fileRoutes } from './modules/files/files.routes.ts';
 import { healthRoutes } from './modules/health/health.routes.ts';
 import { jobRoutes } from './modules/jobs/jobs.routes.ts';
+import { queueRoutes } from './modules/queues/queues.routes.ts';
 
 /** Builds the HTTP app without opening a port, so tests can drive it directly. */
 export function createApp(ctx: AppContext): Express {
@@ -56,7 +57,7 @@ export function createApp(ctx: AppContext): Express {
   app.use(express.json({ limit: '1mb' }));
   app.use('/api/auth', authRoutes(ctx));
   // Everything below requires a signed-in user, including routes added later.
-  app.use('/api', authenticate(ctx), jobRoutes(ctx), fileRoutes(ctx));
+  app.use('/api', authenticate(ctx), jobRoutes(ctx), fileRoutes(ctx), queueRoutes(ctx));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

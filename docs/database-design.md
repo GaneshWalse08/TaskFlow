@@ -14,7 +14,9 @@ PostgreSQL with Prisma. The schema is in [`schema.prisma`](../packages/database/
 Job indexes:
 
 - `(userId, createdAt)` and `(userId, status, createdAt)` serve the jobs table.
-- `(status, updatedAt)` will serve the maintenance loop, which looks for stuck jobs.
+- `(status, updatedAt)` serves the dispatcher, which looks for jobs that are not queued yet.
+
+`dispatchVersion` identifies the current queue message for a job; see [Architecture](architecture.md#edits-and-cancellation). `queuedAt` records when a job became ready to run, for measuring waiting time.
 
 ## Planned tables
 
