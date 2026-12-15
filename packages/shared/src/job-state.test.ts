@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { JOB_STATUSES } from './constants.ts';
+import { canTransition, FINISHED_STATUSES, isFinished, statusesThatCanBecome } from './job-state.ts';
+
+describe('job state machine', () => {
+  it('allows the normal path', () => {
+    expect(canTransition('CREATED', 'QUEUED')).toBe(true);
+    expect(canTransition('QUEUED', 'RUNNING')).toBe(true);
+    expect(canTransition('RUNNING', 'COMPLETED')).toBe(true);
+  });
+
+  it('allows retry after failure but never after completion or cancellation', () => {
+    expect(canTransition('RUNNING', 'RETRYING')).toBe(true);
+    expect(canTransition('RETRYING', 'RUNNING')).toBe(true);
+    expect(canTransition('FAILED', 'QUEUED')).toBe(true);
+    expect(canTransition('TIMED_OUT', 'QUEUED')).toBe(true);
+    expect(canTransition('COMPLETED', 'QUEUED')).toBe(false);
+    expect(canTransition('CANCELLED', 'QUEUED')).toBe(false);
+  });
+
+  it('only lets jobs that are not executing be cancelled', () => {
+    expect(statusesThatCanBecome('CANCELLED').sort()).toEqual(
+      ['CREATED', 'QUEUED', 'RETRYING', 'SCHEDULED'].sort(),
+    );
+  });
+
+  it('never skips execution to reach COMPLETED', () => {
+    expect(statusesThatCanBecome('COMPLETED')).toEqual(['RUNNING']);
+  });
+
+  it('has no self transitions', () => {
+    for (const status of JOB_STATUSES) expect(canTransition(status, status)).toBe(false);
+  });
+
+  it('never moves a finished job directly to running', () => {
+    for (const status of FINISHED_STATUSES) {
+      expect(isFinished(status)).toBe(true);
+      expect(canTransition(status, 'RUNNING')).toBe(false);
+    }
+  });
+});

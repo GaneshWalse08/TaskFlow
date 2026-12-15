@@ -1,0 +1,139 @@
+// Tables are added in the phase that first uses them. The full planned design is
+// in docs/database-design.md.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum JobType {
+  EMAIL_SIMULATION
+  PDF_REPORT
+  IMAGE_RESIZE
+  CSV_PROCESSING
+  DATA_TRANSFORM
+  HTTP_REQUEST
+  DEMO_TASK
+}
+
+enum JobPriority {
+  CRITICAL
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum JobStatus {
+  CREATED
+  SCHEDULED
+  QUEUED
+  RUNNING
+  RETRYING
+  COMPLETED
+  FAILED
+  TIMED_OUT
+  CANCELLED
+}
+
+enum BackoffType {
+  FIXED
+  EXPONENTIAL
+}
+
+enum ArtifactKind {
+  INPUT
+  OUTPUT
+}
+
+model User {
+  id                    String      @id @default(uuid(7)) @db.Uuid
+  name                  String
+  /// Stored trimmed and lower-case, so the unique index is case-insensitive in practice.
+  email                 String      @unique
+  passwordHash          String
+  role                  UserRole    @default(USER)
+  timezone              String      @default("UTC")
+  defaultMaxAttempts    Int         @default(3)
+  defaultBackoffType    BackoffType @default(EXPONENTIAL)
+  defaultBackoffDelayMs Int         @default(2000)
+  defaultTimeoutSeconds Int         @default(60)
+  /// Embedded in session tokens. Incrementing it ends every existing session.
+  tokenVersion          Int         @default(0)
+  createdAt             DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime    @updatedAt @db.Timestamptz(3)
+
+  jobs      Job[]
+  artifacts JobArtifact[]
+  auditLogs AuditLog[]
+}
+
+model Job {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  userId         String      @db.Uuid
+  name           String
+  description    String?
+  type           JobType
+  payload        Json
+  priority       JobPriority @default(NORMAL)
+  status         JobStatus   @default(CREATED)
+  /// Null means run as soon as possible.
+  scheduledAt    DateTime?   @db.Timestamptz(3)
+  maxAttempts    Int
+  backoffType    BackoffType
+  backoffDelayMs Int
+  timeoutSeconds Int
+  idempotencyKey String?
+  archivedAt     DateTime?   @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, status, createdAt(sort: Desc)])
+  /// For the maintenance loop, which looks for jobs stuck in a status.
+  @@index([status, updatedAt])
+}
+
+/// Uploaded inputs and generated outputs. Kept in PostgreSQL so workers on any
+/// host can read them; size is capped per file and per user.
+model JobArtifact {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  userId      String       @db.Uuid
+  kind        ArtifactKind
+  fileName    String
+  contentType String
+  sizeBytes   Int
+  data        Bytes
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// Kept after the user is deleted.
+  userId       String?  @db.Uuid
+  action       String
+  resourceType String
+  resourceId   String?
+  metadata     Json     @default("{}")
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([resourceType, resourceId])
+}

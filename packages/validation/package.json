@@ -1,0 +1,13 @@
+{
+  "name": "@taskflow/validation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@taskflow/shared": "0.1.0",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "name": "taskflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Distributed job scheduling and processing platform",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "setup": "node scripts/setup-env.mjs",
+    "infra": "docker compose up -d --wait postgres redis",
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w @taskflow/api\" \"npm run dev -w @taskflow/web\"",
+    "build": "npm run build -w @taskflow/api && npm run build -w @taskflow/web",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "db:generate": "npm run generate -w @taskflow/database",
+    "db:migrate": "npm run migrate:deploy -w @taskflow/database",
+    "db:migrate:dev": "npm run migrate:dev -w @taskflow/database --",
+    "make-admin": "tsx scripts/make-admin.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "@types/supertest": "7.2.1",
+    "concurrently": "10.1.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "pg": "8.23.1",
+    "supertest": "7.3.2",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}
