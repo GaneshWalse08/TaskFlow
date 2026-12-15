@@ -12,6 +12,12 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   API_PORT: int(1, 65535).default(4000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  /** Most database connections this process opens. */
+  DATABASE_POOL_SIZE: int(2, 100).default(10),
+  /** Raise this on a slow host, where opening a connection takes long. */
+  DATABASE_CONNECT_TIMEOUT_MS: int(1000, 120_000).default(5000),
+  /** How often to look for due schedules. */
+  SCHEDULER_INTERVAL_MS: int(100, 60_000).default(1000),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   QUEUE_PREFIX: z.string().min(1).default(QUEUE_PREFIX),
   WEB_ORIGINS: z

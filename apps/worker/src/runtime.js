@@ -28,7 +28,9 @@ export class WorkerRuntime {
     this.#config = config;
     this.#logger = logger.child({ workerId: this.id });
     const concurrency = config.WORKER_PRIORITY_CONCURRENCY + config.WORKER_STANDARD_CONCURRENCY;
-    this.#prisma = createPrismaClient(config.DATABASE_URL, { maxConnections: concurrency + 3 });
+    this.#prisma = createPrismaClient(config.DATABASE_URL, {
+      maxConnections: concurrency + 3, connectTimeoutMs: config.DATABASE_CONNECT_TIMEOUT_MS,
+    });
     // BullMQ requires unlimited retries on consumer connections: they wait for Redis to return.
     this.#redis = new Redis(config.REDIS_URL, {
       maxRetriesPerRequest: null,

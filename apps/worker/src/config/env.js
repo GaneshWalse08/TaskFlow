@@ -9,6 +9,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  /** Raise this on a slow host, where opening a connection takes long. */
+  DATABASE_CONNECT_TIMEOUT_MS: int(1000, 120_000).default(5000),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   QUEUE_PREFIX: z.string().min(1).default(QUEUE_PREFIX),
   WORKER_NAME: z.string().min(1).max(100).default(hostname()),

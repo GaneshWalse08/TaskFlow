@@ -206,6 +206,8 @@ More are in [`docs/images`](docs/images). `npm run screenshots` takes them again
 
 `docker-compose.prod.yml` adds HTTPS with automatic certificates, closes all other ports, and restricts the containers. See [Deployment](docs/deployment.md) for the steps, updates, scaling and backups.
 
+For a demo without a server of your own, [Free deployment](docs/deploy-free.md) runs everything on free hosting plans, with lower limits.
+
 ## Limitations and future work
 
 Known limitations:

@@ -8,7 +8,7 @@ const FLUSH_TIMEOUT_MS = 2000;
 loadDotEnv();
 const config = loadWorkerConfig();
 // A connection of its own, so errors can be recorded when the worker's pool is the problem.
-const errorStore = createPrismaClient(config.DATABASE_URL, { maxConnections: 1 });
+const errorStore = createPrismaClient(config.DATABASE_URL, { maxConnections: 1, connectTimeoutMs: config.DATABASE_CONNECT_TIMEOUT_MS });
 const errors = new ErrorRecorder(errorStore);
 const logger = createLogger({
   service: 'worker', level: config.LOG_LEVEL, pretty: config.NODE_ENV === 'development', onError: errors.record,

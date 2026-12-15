@@ -12,7 +12,9 @@ const FATAL_FLUSH_MS = 2000;
 
 loadDotEnv();
 const config = loadConfig();
-const prisma = createPrismaClient(config.DATABASE_URL);
+const prisma = createPrismaClient(config.DATABASE_URL, {
+  maxConnections: config.DATABASE_POOL_SIZE, connectTimeoutMs: config.DATABASE_CONNECT_TIMEOUT_MS,
+});
 const errors = new ErrorRecorder(prisma);
 const logger = createLogger({
   service: 'api', level: config.LOG_LEVEL, pretty: config.NODE_ENV === 'development', onError: errors.record,
@@ -32,7 +34,7 @@ redis.on('ready', () => dispatcher.recover());
 dispatcher.start();
 const scheduler = new Scheduler(
   { prisma, dispatcher, events, logger },
-  { maxPendingPerUser: config.MAX_PENDING_JOBS_PER_USER, maxPendingTotal: config.MAX_PENDING_JOBS_TOTAL },
+  { intervalMs: config.SCHEDULER_INTERVAL_MS, maxPendingPerUser: config.MAX_PENDING_JOBS_PER_USER, maxPendingTotal: config.MAX_PENDING_JOBS_TOTAL },
 );
 scheduler.start();
 const sampler = new QueueSampler({ prisma, queues, logger });

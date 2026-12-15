@@ -1,0 +1,15 @@
+# Free hosting on Render. Steps: docs/deploy-free.md
+services:
+  - type: web
+    name: taskflow
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./docker/free/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/live
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
